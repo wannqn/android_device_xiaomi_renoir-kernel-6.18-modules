@@ -4157,7 +4157,7 @@ struct afe_param_id_cdc_dma_data_align {
 	uint32_t	cdc_dma_data_align;
 } __packed;
 
-#define MAX_ABR_LEVELS 5
+#define MAX_ABR_LEVELS 6
 
 struct afe_bit_rate_level_map_t {
 	/*
@@ -4831,6 +4831,29 @@ struct asm_ldac_enc_cfg_t {
 	struct afe_abr_enc_cfg_t abr_config;
 } __packed;
 
+#define ASM_MEDIA_FMT_LHDC 0x1000B400
+#define ENC_CODEC_TYPE_LHDC 0x28000000
+struct asm_lhdc_specific_enc_cfg_t {
+	uint32_t                     version;
+	uint32_t                     ll_enabled;
+	uint32_t                     max_bitrate;
+	uint32_t                     bit_rate;
+	uint32_t                     channel_split_mode;
+	uint16_t                     channel_mode;
+	uint16_t                     mtu;
+	uint32_t                     ar_enabled;
+	uint32_t                     meta_enabled;
+	uint32_t                     llac_enabled;
+	uint32_t                     mbr_enabled;
+	uint32_t                     larc_enabled;
+} __packed;
+
+struct asm_lhdc_enc_cfg_t {
+	struct asm_custom_enc_cfg_t  custom_config;
+	struct asm_lhdc_specific_enc_cfg_t  lhdc_specific_config;
+	struct afe_abr_enc_cfg_t abr_config;
+} __packed;
+
 struct afe_enc_fmt_id_param_t {
 	/*
 	 * Supported values:
@@ -5025,6 +5048,7 @@ union afe_enc_config_data {
 	struct asm_celt_enc_cfg_t  celt_config;
 	struct asm_aptx_enc_cfg_t  aptx_config;
 	struct asm_ldac_enc_cfg_t  ldac_config;
+	struct asm_lhdc_enc_cfg_t  lhdc_config;
 	struct asm_aptx_ad_enc_cfg_t  aptx_ad_config;
 	struct asm_aptx_ad_speech_enc_cfg_t aptx_ad_speech_config;
 	struct asm_enc_lc3_cfg_t lc3_enc_config;
