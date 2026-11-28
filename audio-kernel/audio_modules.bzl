@@ -53,7 +53,16 @@ audio_modules.register(
         ],
         "CONFIG_WCD9XXX_CODEC_CORE": [
             "audio_slimslave.c"
-        ]
+        ],
+        "CONFIG_ELUS_PROXIMITY": [
+            "apr_elliptic.c",
+            "elliptic/elliptic.c",
+            "elliptic/elliptic_sysfs.c",
+            "elliptic/elliptic_mixer_controls.c",
+            "elliptic/io_modules/msm/elliptic_data_msm_io.c",
+            "elliptic/io_modules/userspace/elliptic_data_userspace_io.c",
+            "elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.c",
+        ],
     },
     deps = [ ":%b_snd_event_dlkm",
              ":%b_apr_dlkm",

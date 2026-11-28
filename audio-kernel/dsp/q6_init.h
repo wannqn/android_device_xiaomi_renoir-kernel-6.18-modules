@@ -108,5 +108,19 @@ static inline void digital_cdc_rsc_mgr_exit(void)
 }
 #endif /* CONFIG_DIGITAL_CDC_RSC_MGR */
 
+#ifdef CONFIG_ELUS_PROXIMITY
+int elliptic_driver_init(void);
+void elliptic_driver_exit(void);
+#else
+static inline int elliptic_driver_init(void)
+{
+	return 0;
+}
+
+static inline void elliptic_driver_exit(void)
+{
+}
+#endif /* CONFIG_ELUS_PROXIMITY */
+
 #endif
 
