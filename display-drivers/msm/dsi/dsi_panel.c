@@ -3597,20 +3597,43 @@ static bool dsi_panel_read_dsc_rc_row(struct dsi_parser_utils *utils,
 static void dsi_panel_parse_dsc_rc_rows(struct drm_dsc_config *dsc,
 				struct dsi_parser_utils *utils)
 {
-	u32 min_qp[DSC_NUM_BUF_RANGES], bpg[DSC_NUM_BUF_RANGES];
-	bool has_min_qp, has_bpg;
+	u32 min_qp[DSC_NUM_BUF_RANGES], max_qp[DSC_NUM_BUF_RANGES];
+	u32 bpg[DSC_NUM_BUF_RANGES];
+	u64 dsc_panel_id = 0;
+	bool has_min_qp, has_max_qp, has_bpg;
 	int i;
 
 	has_min_qp = dsi_panel_read_dsc_rc_row(utils,
 			"qcom,mdss-dsc-rc-range-min-qp", min_qp, 0, 31);
+	has_max_qp = dsi_panel_read_dsc_rc_row(utils,
+			"qcom,mdss-dsc-rc-range-max-qp", max_qp, 0, 31);
 	has_bpg = dsi_panel_read_dsc_rc_row(utils,
 			"qcom,mdss-dsc-rc-range-bpg-offset", bpg, -32, 31);
 
 	for (i = 0; i < DSC_NUM_BUF_RANGES; i++) {
 		if (has_min_qp)
 			dsc->rc_range_params[i].range_min_qp = min_qp[i];
+		if (has_max_qp)
+			dsc->rc_range_params[i].range_max_qp = max_qp[i];
 		if (has_bpg)
 			dsc->rc_range_params[i].range_bpg_offset = bpg[i];
+	}
+
+	if (!has_max_qp &&
+	    !utils->read_u64(utils->data, "mi,mdss-dsc-panel-id", &dsc_panel_id)) {
+		u64 pid_hi = dsc_panel_id >> 8;
+
+		if ((pid_hi == 0x4B39003602ULL || pid_hi == 0x4B38004202ULL ||
+		     (dsc_panel_id >> 24) == 0x4B335300ULL ||
+		     pid_hi == 0x4B3944003602ULL || pid_hi == 0x4B3942004202ULL ||
+		     pid_hi == 0x4C39004202ULL || pid_hi == 0x4C39003602ULL ||
+		     pid_hi == 0x4B3945003502ULL || pid_hi == 0x4B3945004202ULL) &&
+		    dsc->dsc_version_major == 0x1 && dsc->dsc_version_minor == 0x1 &&
+		    dsc->bits_per_component == 10 && DSC_BPP(*dsc) == 8) {
+			dsc->rc_range_params[0].range_max_qp = 8;
+			DSI_INFO("applied Xiaomi NT DSC range_max_qp[0]=8 for panel_id=0x%llx\n",
+				 dsc_panel_id);
+		}
 	}
 }
 

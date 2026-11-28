@@ -4283,7 +4283,7 @@ static void _sde_encoder_setup_dither(struct sde_encoder_phys *phys)
 	dsc = &sde_enc->mode_info.comp_info.dsc_info;
 
 	bpc = dsc->config.bits_per_component;
-	bpp = dsc->config.bits_per_pixel;
+	bpp = DSC_BPP(dsc->config);
 
 	/* disable dither for 10 bpp or 10bpc dsc config or 30bpp without dsc */
 	if (bpp == 10 || bpc == 10 || sde_enc->mode_info.bpp == 30) {

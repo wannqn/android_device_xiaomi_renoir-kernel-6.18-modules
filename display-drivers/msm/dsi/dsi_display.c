@@ -8318,6 +8318,8 @@ static int dsi_display_get_modes_helper(struct dsi_display *display,
 				(!display_mode.priv_info->widebus_support ||
 				display_mode.priv_info->dsc.rgb888_link)) {
 			host->dst_format = DSI_PIXEL_FORMAT_RGB888;
+			display_mode.pixel_format_caps = DSI_PIXEL_FORMAT_RGB888;
+			display_mode.bpp = dsi_pixel_format_to_bpp(host->dst_format);
 			DSI_DEBUG("updated dst_format from %d to %d\n",
 					DSI_PIXEL_FORMAT_RGB101010, host->dst_format);
 		}

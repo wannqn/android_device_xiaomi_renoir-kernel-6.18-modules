@@ -2972,6 +2972,15 @@ static void dsi_ctrl_handle_error_status(struct dsi_ctrl *dsi_ctrl,
 
 	/* DSI FIFO UNDERFLOW error */
 	if (error & 0xF00000) {
+		pr_err_ratelimited("[%s] dsi FIFO underflow error: 0x%lx ctrl=0x%x st=0x%x fifo=0x%x mdp=0x%x fps=%u byte=%u pclk=%u\n",
+				dsi_ctrl->name, error,
+				readl_relaxed(dsi_ctrl->hw.base + 0x0004),
+				readl_relaxed(dsi_ctrl->hw.base + 0x0008),
+				readl_relaxed(dsi_ctrl->hw.base + 0x000c),
+				readl_relaxed(dsi_ctrl->hw.base + 0x0040),
+				dsi_ctrl->host_config.video_timing.refresh_rate,
+				dsi_ctrl->clk_freq.byte_clk_rate,
+				dsi_ctrl->clk_freq.pix_clk_rate);
 		if (cb_info.event_cb) {
 			cb_info.event_idx = DSI_FIFO_UNDERFLOW;
 			(void)cb_info.event_cb(cb_info.event_usr_ptr,

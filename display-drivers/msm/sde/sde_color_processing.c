@@ -1763,14 +1763,20 @@ static struct drm_property_blob *_sde_cp_pad_legacy_lut(struct drm_crtc *crtc,
 		struct drm_property_blob *blob, u32 exp_sz)
 {
 	struct drm_property_blob *full;
-	size_t legacy_sz;
+	size_t legacy_sz, copy_sz;
 
-	if (exp_sz == sizeof(struct drm_msm_igc_lut))
+	if (exp_sz == sizeof(struct drm_msm_igc_lut)) {
 		legacy_sz = exp_sz - 3 * IGC_TBL_LEN_EXTENDED * sizeof(__u32);
-	else if (exp_sz == sizeof(struct drm_msm_pgc_lut))
+		copy_sz = legacy_sz;
+	} else if (exp_sz == sizeof(struct drm_msm_pgc_lut)) {
 		legacy_sz = exp_sz - 3 * PGC_TBL_LEN_EXTENDED * sizeof(__u32);
-	else
+		copy_sz = legacy_sz;
+	} else if (exp_sz == sizeof(struct drm_msm_sixzone)) {
+		copy_sz = offsetof(struct drm_msm_sixzone, sat_adjust_p0);
+		legacy_sz = ALIGN(copy_sz, sizeof(__u64));
+	} else {
 		return blob;
+	}
 
 	if (blob->length != legacy_sz)
 		return blob;
@@ -1779,7 +1785,8 @@ static struct drm_property_blob *_sde_cp_pad_legacy_lut(struct drm_crtc *crtc,
 	if (IS_ERR(full))
 		return blob;
 
-	memcpy(full->data, blob->data, legacy_sz);
+	memset(full->data, 0, exp_sz);
+	memcpy(full->data, blob->data, copy_sz);
 	drm_property_blob_put(blob);
 
 	return full;
