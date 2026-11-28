@@ -1,0 +1,5 @@
+ccflags-y += -I$(src) -I$(src)/include -I$(src)/include/uapi -D__NO_FORTIFY
+UBSAN_SANITIZE := n
+
+obj-m += synx-driver.o
+synx-driver-y := synx.o synx_util.o synx_debugfs.o
