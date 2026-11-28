@@ -28,9 +28,9 @@ Together with the in-tree modules, the daily image ships **297 modules**
 | `dataipa` | `ipam`, `ipanetm`, `gsim` | IPA hardware offload |
 | `datarmnet`, `datarmnet-ext` | `rmnet_core`, `rmnet_ctl`, `rmnet_mem` | RMNET mobile data |
 | `nfc-driver` | `nxp_nci` | NXP NFC |
-| `redwood` | Board & compat drivers (see below) | `renoir` board hardware drivers and 5.4 userspace shims |
+| `renoir` | Board & compat drivers (see below) | `renoir` board hardware drivers and 5.4 userspace shims |
 
-### Board & compatibility drivers (`redwood/`)
+### Board & compatibility drivers (`renoir/`)
 
 | Module | Hardware / Purpose |
 |---|---|

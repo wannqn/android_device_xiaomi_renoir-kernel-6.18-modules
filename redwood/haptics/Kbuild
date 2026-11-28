@@ -1,2 +1,0 @@
-aw8697-haptic-objs = aw_haptic.o ringbuffer.o aw86927.o aw8697.o
-obj-m += aw8697-haptic.o
