@@ -1,106 +1,65 @@
-# redwood 6.18 modules
+# Linux 6.18 out-of-tree modules for Xiaomi Mi 11 Lite 5G (`renoir`, SM7350)
 
-The vendor and out-of-tree kernel modules for the **Redmi Note 12 Pro 5G /
-POCO X5 Pro 5G** (`redwood`, SM7325) on Linux 6.18. It covers the Qualcomm
-techpack drivers (display, GPU, audio, camera, Wi-Fi, mobile data,
-TrustZone) and redwood's own board drivers, ported to build against
-[redwood-6.18-kernel](https://github.com/suvojeet-sengupta/redwood-6.18-kernel).
+Vendor and out-of-tree kernel modules for the **Xiaomi Mi 11 Lite 5G**
+(`renoir`, Snapdragon 780G / SM7350 `shima`) on Linux 6.18.
 
-Together with the in-tree modules, this makes up the 311 modules the
-[prebuilt](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18)
-ships: 238 in-tree and 73 from here.
+Together with the in-tree modules, the daily image ships **297 modules**
+(`79` out-of-tree modules from this repository).
+
+## Repositories
+
+| Repository | Contents |
+|---|---|
+| [android_device_xiaomi_renoir-kernel-6.18](https://github.com/wannqn/android_device_xiaomi_renoir-kernel-6.18) | Core Linux 6.18 kernel and SM7350 in-tree drivers |
+| **android_device_xiaomi_renoir-kernel-6.18-modules** (this one) | Qualcomm techpack and `renoir` board modules |
+| [android_device_xiaomi_renoir-kernel-6.18-devicetrees](https://github.com/wannqn/android_device_xiaomi_renoir-kernel-6.18-devicetrees) | SM7350 (`shima`) and `renoir` devicetrees |
 
 ## Layout
 
-| Directory | Modules | What it is |
+| Directory | Key Modules | Hardware / Purpose |
 |---|---|---|
-| `display-drivers` | `msm_drm` | Snapdragon display (SDE/DSI), M20 panel |
-| `graphics-kernel` | `msm_kgsl` | Adreno 642L GPU (KGSL) |
+| `display-drivers` | `msm_drm` | Snapdragon SDE/DSI display, K9 AMOLED panels (`36_02_0a` / `42_02_0b`, 90 Hz, DSC) |
+| `graphics-kernel` | `msm_kgsl` | Adreno 642 GPU (KGSL) |
 | `mm-drivers` | `msm_ext_display` | External display glue for display and audio |
-| `audio-kernel` | `machine_dlkm`, `q6_dlkm`, `bolero_cdc_dlkm`, `wcd938x_dlkm`, `wsa883x_dlkm`, … (30) | lahaina/yupik audio: ADSP (Q6/APR), Bolero macros, WCD codecs, SoundWire |
-| `camera-kernel` | `camera` | Spectra (Titan 570) camera, including LRME |
-| `securemsm-kernel` | `qseecom_dlkm`, `smcinvoke_dlkm`, `qce50_dlkm`, `qcedev-mod_dlkm`, `qcrypto-msm_dlkm`, `qrng_dlkm`, `hdcp_qseecom_dlkm`, `smmu_proxy_dlkm` | TrustZone clients and crypto engine |
-| `wlan` | `wlan` (qcacld-3.0), `icnss2`, `cnss_*`, `wlan_firmware_service` | WCN6750 Wi-Fi |
+| `audio-kernel` | `machine_dlkm`, `q6_dlkm`, `bolero_cdc_dlkm`, `wcd938x_dlkm`, `wsa883x_dlkm`, `apr_dlkm`, … | SM7350 audio (ADSP/APR, Bolero, WCD, SoundWire), Elliptic Labs ultrasound proximity, LDAC ABR (`MAX_ABR_LEVELS=6`) & LHDC support |
+| `camera-kernel` | `camera` | Spectra ISP camera stack and SMMU integration for `renoir` |
+| `securemsm-kernel` | `qseecom_dlkm`, `smcinvoke_dlkm`, `qce50_dlkm`, `qcedev_mod_dlkm`, `qcrypto_msm_dlkm`, `qrng_dlkm`, `hdcp_qseecom_dlkm`, `smmu_proxy_dlkm` | TrustZone clients and crypto engine |
+| `wlan` | `wlan` (`qcacld-3.0`), `cnss2`, `cnss_*`, `wlan_firmware_service` | Qualcomm QCA6490 Wi-Fi 6 (PCIe/MHI, `bd_k9gl.elf`) |
 | `dataipa` | `ipam`, `ipanetm`, `gsim` | IPA hardware offload |
-| `datarmnet`, `datarmnet-ext` | `rmnet_core`, `rmnet_ctl`, `rmnet_mem` | rmnet mobile data |
-| `nfc-driver` | `nxp-nci` | NXP NFC |
-| `redwood` | 18 modules, see below | redwood's board drivers |
-| `bringup` | — | Build and packing scripts, plus the 6.18 bring-up tools |
+| `datarmnet`, `datarmnet-ext` | `rmnet_core`, `rmnet_ctl`, `rmnet_mem` | RMNET mobile data |
+| `nfc-driver` | `nxp_nci` | NXP NFC |
+| `redwood` | Board & compat drivers (see below) | `renoir` board hardware drivers and 5.4 userspace shims |
 
-The Qualcomm trees came over from the redwood 6.12 kernel's `vendor/`, which
-in turn comes from CodeLinaro. They're changed only where 6.18 needs it.
-Each commit says what changed and why.
+### Board & compatibility drivers (`redwood/`)
 
-### redwood drivers
-
-| Module | Hardware |
+| Module | Hardware / Purpose |
 |---|---|
-| `goodix_berlin_core`, `goodix_berlin_spi` | Goodix Berlin-D touch (the mainline driver) with double tap to wake |
-| `focaltech_touch`, `xiaomi_touch` | Focaltech touch and Xiaomi's touch feature interface |
-| `snd-soc-aw88261`, `snd-soc-aw88395-lib` | AW88261 smart speaker amps (mainline driver), with Xiaomi's controls |
-| `aw8697-haptic` | AW8697 haptics |
-| `goodix_fp`, `xiaomi_fp` | Fingerprint |
-| `msm-vidc` | Video codecs: lahaina msm_vidc, the V4L2 ABI the vendor Codec2 uses |
-| `frpc-adsprpc` | Legacy FastRPC (`/dev/adsprpc-smd`), needed by the vendor's libadsprpc |
-| `btpower`, `bt_fm_slim` | WCN6750 Bluetooth power and the FM/BT SLIMbus link |
-| `ir-spi` | IR blaster |
-| `mi_thermal` | Xiaomi thermal interface |
-| `subsys_compat`, `ioncompat` | Shims for the 5.4-era interfaces the vendor userspace uses |
-| `usbrole` | Keeps the USB controller's role right while UCSI on the ADSP reports nothing |
-| `bootlog`, `logcap`, `testguard` | Bring-up only: kernel and Android log to `logdump`, and a userdata guard for test boots. Not shipped |
+| `focaltech_touch`, `xiaomi_touch` | FocalTech touchscreen (K9 panel) with gestures and Xiaomi touch interface |
+| `fpc1020_tee` | FPC1020 side-mounted fingerprint sensor |
+| `tfa98xx_dlkm` | NXP TFA98xx smart speaker amplifier |
+| `msm_cvp`, `synx_driver` | Computer Vision Processor (CVP) and Synx synchronization for SM7350 camera/video |
+| `msm_vidc` | Video codecs (`msm_vidc`, vendor Codec2 V4L2 ABI) |
+| `btpower`, `bt_fm_slim` | QCA6490 Bluetooth power control and BT/FM SLIMbus audio link |
+| `frpc_adsprpc` | Legacy FastRPC (`/dev/adsprpc-smd`) for vendor `libadsprpc` |
+| `ir_spi` | IR blaster |
+| `mi_thermal` | Xiaomi thermal interface (`/sys/class/thermal/thermal_message`) |
+| `subsys_compat`, `ioncompat` | Shims for 5.4-era vendor userspace interfaces |
+| `usbrole` | USB controller role helper |
+| `sched_cass` | Capacity-aware scheduler helper |
 
-[redwood/README.md](redwood/README.md) explains each one in detail.
+## Key fixes for `renoir`
 
-## Building
+- **Audio / Bluetooth LDAC ABR:** Restored `MAX_ABR_LEVELS = 6` in `apr_audio-v2.h` and LHDC encoder handling in `q6afe.c` / `msm-dai-q6-v2.c` to match stock `liba2dpoffload.so` (101-byte `SLIM_7_RX Encoder Config`), eliminating LDAC A2DP buffer overflows (`OverFlow: 0`) under 2.4 GHz Wi-Fi coexistence.
+- **Ultrasound proximity:** Ported Elliptic Labs APR ultrasound proximity driver into `audio-kernel`.
+- **Speaker amp & camera:** Added `tfa98xx`, `msm_cvp`, and `synx_driver`, plus SM7350 camera SMMU/memory fixes.
+- **Display & touch:** Ported K9 DSI panel DSC/FOD/doze handling and FocalTech touch/gesture support.
+- **WLAN:** Adapted QCA6490 `cnss2` (PCIe/power/QMI BDF selection) and `qcacld-3.0` for SM7350.
 
-The scripts in `bringup/` build everything against a configured and built
-kernel tree. By default they expect this layout under `R` (`~/r618`):
+## Notes
 
-```
-$R/redwood-6.18-kernel   kernel source
-$R/out                   kernel build (O=), after "Image modules"
-$R/redwood-6.18-modules  this repository
-$R/vb                    work directory for the module builds
-```
-
-Set `R` for another location, and `CLANG` for the Clang `bin` directory
-(default `~/tc/clang-r596125/bin`):
-
-```sh
-export R=~/r618 PAHOLE=<pahole>
-B=$R/redwood-6.18-modules/bringup
-bash $B/build-vendor618.sh    # mm-drivers, display, GPU, securemsm, audio
-bash $B/build-data618.sh      # rmnet_mem, IPA, rmnet
-bash $B/build-wlan618.sh      # WCN6750 platform drivers, qcacld-3.0
-bash $B/build-misc618.sh      # NFC, camera
-bash $B/build-redwood618.sh   # redwood drivers
-```
-
-Each tree builds in its own copy under `$R/vb`, with its log next to it.
-Each script prints a return code and error count per tree. The `.ko` files
-end up in `$R/vb/<tree>`. Strip them with `llvm-strip --strip-debug` before
-they go into a ramdisk.
-
-Notes:
-- **Vermagic is strict.** Rebuild every module whenever the kernel version changes.
-- **Ignore `sync_fence` and `hw_fence` failures.** They're part of `mm-drivers` but not used on yupik, so they're expected to fail.
-- **datarmnet needs `CONFIG_IPA3`.** Without it, it links against the IPA stubs and every `rmnet_data` link fails with -ENOMEM. The script sets it.
-- **Out-of-tree trees don't pass `out/Module.symvers` in `KBUILD_EXTRA_SYMBOLS`.** modpost already reads it through `O=`.
-
-## Bring-up tools
-
-`bringup/` also holds the tools used to bring 6.18 up on redwood:
-- A minimal init with a USB serial shell (`shell618.c`, `rsh618.py`)
-- A first-stage module loader (`modload618.c`)
-- Packing scripts:
-  - `pack-bringup618.sh`: bring-up images
-  - `pack-aospa618.sh`: AOSPA RAM boots
-  - `pack-daily618.sh`: a boot image for a slot's own system
-- Source converters: `ddk2kbuild.py`, `audiokbuild.py` and `lvc618.py` turn Qualcomm's Bazel/DDK lists and kernel version conditionals into plain Kbuild
+- **Strict vermagic:** Rebuild all out-of-tree modules whenever the kernel version changes.
+- **IPA support:** `datarmnet` must be built with `CONFIG_IPA3` enabled.
 
 ## License
 
-GPL-2.0, like the drivers themselves. Each tree keeps its own license
-headers.
-
-Ported and maintained by Suvojeet Sengupta.
+GPL-2.0, like the drivers themselves. Each subdirectory retains its own license headers.

@@ -55,6 +55,11 @@ def define_rmnet_ctl_module(target, variant):
                     "core/rmnet_ctl_client.c",
                 ],
             },
+            "CONFIG_ARCH_SHIMA": {
+                True: [
+                    "core/rmnet_ctl_client.c",
+                ],
+            },
             "CONFIG_ARCH_BENGAL": {
                  True: [
                      "core/rmnet_ctl_client.c",
