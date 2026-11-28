@@ -362,6 +362,7 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	}
 	if (gesture->gesture_id == GESTURE_SINGLETAP &&
 	    !(ts_data->gesture_status & 0x02)) {
+#ifdef FTS_TOUCHSCREEN_FOD
 		if (ts_data->fod_status != -1 && ts_data->fod_status != 100 &&
 		    ts_data->nonui_status == 0) {
 			FTS_INFO("FOD on support single tap");
@@ -369,6 +370,10 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 			FTS_INFO("single tap is not enabled!");
 			return 1;
 		}
+#else
+		FTS_INFO("single tap is not enabled!");
+		return 1;
+#endif
 	}
 	FTS_DEBUG("gesture_id=%x; DoubleClick:0x24  SingleTap:0x25",
 		  gesture->gesture_id);
@@ -404,6 +409,7 @@ void fts_gesture_recovery(struct fts_ts_data *ts_data)
 	}
 }
 
+#ifdef FTS_TOUCHSCREEN_FOD
 void fts_fod_recovery(void)
 {
 	FTS_FUNC_ENTER();
@@ -450,6 +456,7 @@ int fts_fod_reg_write(u8 mask, bool enable)
 	FTS_ERROR("[GESTURE]Write fod reg success!\n");
 	return 0;
 }
+#endif
 
 int fts_gesture_reg_write(u8 mask, bool enable)
 {
@@ -481,15 +488,37 @@ int fts_gesture_reg_write(u8 mask, bool enable)
 int fts_gesture_suspend(struct fts_ts_data *ts_data)
 {
 	int i = 0;
+#ifdef FTS_TOUCHSCREEN_FOD
 	int ret;
+#endif
 	u8 state = 0xFF;
+	u8 cmd = 0xFF;
 
 	FTS_FUNC_ENTER();
 	if (enable_irq_wake(ts_data->irq))
 		FTS_DEBUG("enable_irq_wake(irq:%d) fail", ts_data->irq);
 
+	FTS_INFO("gesture state:0x%02X", ts_data->gesture_status);
+	switch (ts_data->gesture_status) {
+	case 0x00:
+		cmd = 0x00;
+		break;
+	case 0x01:
+		cmd = 0x10;
+		break;
+	case 0x02:
+		cmd = 0x80;
+		break;
+	case 0x03:
+		cmd = 0x90;
+		break;
+	default:
+		cmd = 0xFF;
+		break;
+	}
+
 	for (i = 0; i < 5; i++) {
-		fts_write_reg(0xD1, 0xFF);
+		fts_write_reg(0xD1, cmd);
 		fts_write_reg(0xD2, 0xFF);
 		fts_write_reg(0xD5, 0xFF);
 		fts_write_reg(0xD6, 0xFF);
@@ -522,7 +551,9 @@ int fts_gesture_suspend(struct fts_ts_data *ts_data)
 int fts_gesture_resume(struct fts_ts_data *ts_data)
 {
 	int i = 0;
+#ifdef FTS_TOUCHSCREEN_FOD
 	int ret;
+#endif
 	u8 state = 0xFF;
 
 	FTS_FUNC_ENTER();

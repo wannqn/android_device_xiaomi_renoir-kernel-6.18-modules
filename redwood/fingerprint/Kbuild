@@ -1,1 +1,1 @@
-obj-m += goodix_fp.o xiaomi_fp.o
+obj-m += goodix_fp.o xiaomi_fp.o fpc1020_tee.o

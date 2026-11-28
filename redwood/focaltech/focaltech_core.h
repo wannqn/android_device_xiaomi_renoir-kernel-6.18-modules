@@ -107,7 +107,7 @@
 
 #define FTS_MAX_TOUCH_BUF 4096
 #define FTS_XIAOMI_TOUCHFEATURE
-#define FTS_TOUCHSCREEN_FOD
+/* Renoir (FT3658U) has a side-mounted fingerprint sensor, no FOD */
 #define FTS_LOCKDOWN_INFO_SIZE 8
 
 #define EXPERT_ARRAY_SIZE 3
@@ -208,6 +208,7 @@ struct fts_ts_data {
 	/* power supply options end */
 	struct work_struct resume_work;
 	struct work_struct suspend_work;
+	struct work_struct fps_work;
 	wait_queue_head_t ts_waitqueue;
 	struct ftxxxx_proc proc;
 	struct ftxxxx_proc proc_ta;
@@ -290,6 +291,10 @@ struct fts_ts_data {
 	bool is_expert_mode;
 	u8 gesture_cmd;
 	bool gesture_cmd_delay;
+	u8 fps_cmd;
+	u8 fps_state;
+	u8 freq_val1;
+	u8 freq_val2;
 };
 
 enum GESTURE_MODE_TYPE {

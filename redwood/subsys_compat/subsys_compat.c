@@ -44,10 +44,10 @@ struct subsys {
 };
 
 static struct subsys subsystems[] = {
-	{ .name = "modem", .compat = "qcom,yupik-modem-pas", .node = "4080000.qcom,mss", .idx = 3 },
-	{ .name = "adsp", .compat = "qcom,yupik-adsp-pas", .node = "17300000.qcom,lpass", .idx = 0,
+	{ .name = "modem", .compat = "qcom,lahaina-modem-pas", .node = "4080000.qcom,mss", .idx = 3 },
+	{ .name = "adsp", .compat = "qcom,lahaina-adsp-pas", .node = "17300000.qcom,lpass", .idx = 0,
 	  .autoboot = true },
-	{ .name = "cdsp", .compat = "qcom,yupik-cdsp-pas", .node = "98900000.qcom,turing", .idx = 1,
+	{ .name = "cdsp", .compat = "qcom,lahaina-cdsp-pas", .node = "98900000.qcom,turing", .idx = 1,
 	  .autoboot = true },
 	{ .name = "wpss", .compat = "qcom,yupik-wpss-pas", .node = "soc:qcom,wpss@8a00000", .idx = 2 },
 };

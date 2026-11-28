@@ -179,7 +179,7 @@
 /*
  * choose your ic chip type of focaltech
  */
-#define FTS_CHIP_TYPE _FT3680
+#define FTS_CHIP_TYPE _FT3658U
 
 /******************* Enables *********************/
 /*********** 1 to enable, 0 to disable ***********/
@@ -245,7 +245,7 @@
 /*
  * auto upgrade
  */
-#define FTS_AUTO_UPGRADE_EN 1
+#define FTS_AUTO_UPGRADE_EN 0
 
 /*
  * auto upgrade for lcd cfg

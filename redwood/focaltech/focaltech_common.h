@@ -62,7 +62,7 @@
 
 #define FTS_CHIP_TYPE_MAPPING                                                  \
 	{                                                                      \
-		{ 0x8A, 0x56, 0x62, 0x56, 0x62, 0x56, 0xE2, 0x00, 0x00 },      \
+		{ 0x88, 0x56, 0x52, 0x56, 0xB2, 0x00, 0x00, 0x56, 0xB2 },      \
 	}
 
 #define FTS_CHIP_ID_MAPPING                                                    \
@@ -107,14 +107,17 @@
 #define FTS_REG_GLOVE_MODE_EN 0xC0
 #define FTS_REG_COVER_MODE_EN 0xC1
 #define FTS_REG_CHARGER_MODE_EN 0x8B
+#define FTS_REG_FPS_VALUE 0x8A
 #define FTS_REG_GESTURE_EN 0xD0
 #define FTS_REG_GESTURE_OUTPUT_ADDRESS 0xD3
 #define FTS_REG_MODULE_ID 0xE3
 #define FTS_REG_LIC_VER 0xE4
 #define FTS_REG_ESD_SATURATE 0xED
+#define FTS_REG_FREQUENCY_VAL1 0x98
+#define FTS_REG_FREQUENCY_VAL2 0x99
 
 #define FTS_PALM_EN 0x9a
-#define FTS_PALM_DATA 0x9b
+#define FTS_PALM_DATA 0x01
 #define FTS_PALM_ON 0x05
 #define FTS_PALM_OFF 0x00
 
@@ -124,12 +127,11 @@
 #define FTS_REG_GESTURE_FOD_ON 0x02
 #define FTS_REG_GESTURE_SUPPORT 0xCF
 
-#define FTS_REG_SENSIVITY 0x80
+#define FTS_REG_GAME_MODE_EN 0xC3
+#define FTS_REG_SENSIVITY 0x9D
 #define FTS_REG_THDIFF 0x85
-#define FTS_REG_EDGE_FILTER_EN 0x8c
-#define FTS_REG_EDGE_FILTER_LEVEL 0x8d
-#define FTS_REG_GAMEMODE 0xC1
 #define FTS_REG_ORIENTATION 0x8C
+#define FTS_REG_EDGE_FILTER_LEVEL 0x9C
 
 #define FTS_GESTURE_CTRL 0xD1
 #define FTS_GESTURE_DOUBLETAP 0x04

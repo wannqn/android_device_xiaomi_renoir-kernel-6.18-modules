@@ -79,17 +79,12 @@ static void fts_power_supply_work(struct work_struct *work);
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 static int fts_read_palm_data(void);
+#ifdef FTS_TOUCHSCREEN_FOD
 static int fts_read_and_report_foddata(struct fts_ts_data *data);
+#endif
 static int fts_palm_sensor_cmd(int value);
 static void fts_palm_mode_recovery(struct fts_ts_data *ts_data);
-static void fts_game_mode_recovery(struct fts_ts_data *ts_data);
 static int fts_get_charging_status(void);
-
-#define ORIENTATION_0_OR_180 0 /* anticlockwise 0 or 180 degrees */
-#define NORMAL_ORIENTATION_90 1 /* anticlockwise 90 degrees in normal */
-#define NORMAL_ORIENTATION_270 2 /* anticlockwise 270 degrees in normal */
-#define GAME_ORIENTATION_90 3 /* anticlockwise 90 degrees in game */
-#define GAME_ORIENTATION_270 4 /* anticlockwise 270 degrees in game */
 #endif
 
 int fts_check_cid(struct fts_ts_data *ts_data, u8 id_h)
@@ -159,8 +154,6 @@ void fts_tp_state_recovery(struct fts_ts_data *ts_data)
 	/* recover TP gesture state 0xD0 */
 	fts_gesture_recovery(ts_data);
 #ifdef FTS_XIAOMI_TOUCHFEATURE
-	/* recover TP game mode state */
-	fts_game_mode_recovery(ts_data);
 	/* recover TP palm mode state */
 	fts_palm_mode_recovery(ts_data);
 #endif
@@ -551,6 +544,9 @@ void fts_release_all_finger(void)
 	for (finger_count = 0; finger_count < max_touches; finger_count++) {
 		input_mt_slot(input_dev, finger_count);
 		input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, false);
+#ifdef FTS_XIAOMI_TOUCHFEATURE
+		last_touch_events_collect(finger_count, 0);
+#endif
 	}
 #else
 	input_mt_sync(input_dev);
@@ -637,6 +633,7 @@ static int fts_input_report_b(struct fts_ts_data *ts_data,
 			input_report_abs(input_dev, ABS_MT_PRESSURE,
 					 events[i].p);
 #endif
+#ifdef FTS_TOUCHSCREEN_FOD
 			if (!ts_data->fod_finger_skip &&
 			    ts_data->overlap_area == 100 &&
 			    !ts_data->suspended) {
@@ -648,6 +645,10 @@ static int fts_input_report_b(struct fts_ts_data *ts_data,
 					 ts_data->overlap_area);
 			input_report_abs(input_dev, ABS_MT_WIDTH_MINOR,
 					 ts_data->overlap_area);
+#else
+			input_report_abs(input_dev, ABS_MT_TOUCH_MAJOR,
+					 events[i].area);
+#endif
 			input_report_abs(input_dev, ABS_MT_POSITION_X,
 					 events[i].x);
 			input_report_abs(input_dev, ABS_MT_POSITION_Y,
@@ -663,6 +664,9 @@ static int fts_input_report_b(struct fts_ts_data *ts_data,
 					  events[i].y, events[i].p,
 					  events[i].area);
 			}
+#ifdef FTS_XIAOMI_TOUCHFEATURE
+			last_touch_events_collect(events[i].id, 1);
+#endif
 		} else {
 			input_mt_slot(input_dev, events[i].id);
 			input_mt_report_slot_state(input_dev, MT_TOOL_FINGER,
@@ -670,6 +674,9 @@ static int fts_input_report_b(struct fts_ts_data *ts_data,
 			touch_point_pre &= ~(1 << events[i].id);
 			if (ts_data->log_level >= 1)
 				FTS_DEBUG("[B]P%d UP!", events[i].id);
+#ifdef FTS_XIAOMI_TOUCHFEATURE
+			last_touch_events_collect(events[i].id, 0);
+#endif
 		}
 	}
 	if (unlikely(touch_point_pre ^ touch_down_point_cur)) {
@@ -681,6 +688,9 @@ static int fts_input_report_b(struct fts_ts_data *ts_data,
 				input_mt_slot(input_dev, i);
 				input_mt_report_slot_state(
 					input_dev, MT_TOOL_FINGER, false);
+#ifdef FTS_XIAOMI_TOUCHFEATURE
+				last_touch_events_collect(i, 0);
+#endif
 			}
 		}
 	}
@@ -829,6 +839,7 @@ static int fts_input_pen_report(struct fts_ts_data *ts_data, u8 *pen_buf)
 }
 #endif
 
+#ifdef FTS_TOUCHSCREEN_FOD
 static int fts_read_and_report_foddata(struct fts_ts_data *data)
 {
 	u8 buf[9] = { 0 };
@@ -972,11 +983,14 @@ static int fts_read_and_report_foddata(struct fts_ts_data *data)
 	}
 	return 0;
 }
+#endif
 
 static int fts_read_touchdata(struct fts_ts_data *ts_data, u8 *buf)
 {
 	int ret = 0;
+#ifdef FTS_TOUCHSCREEN_FOD
 	int temp;
+#endif
 
 	ts_data->touch_addr = 0x01;
 	ret = fts_read(&ts_data->touch_addr, 1, buf, ts_data->touch_size);
@@ -986,7 +1000,9 @@ static int fts_read_touchdata(struct fts_ts_data *ts_data, u8 *buf)
 		fts_read_palm_data();
 #endif
 
+#ifdef FTS_TOUCHSCREEN_FOD
 	temp = fts_read_and_report_foddata(ts_data);
+#endif
 	if (((buf[1] == 0xEF) && (buf[2] == 0xEF) && (buf[3] == 0xEF)) ||
 	    ((ret < 0) && (buf[0] == 0xEF))) {
 		fts_release_all_finger();
@@ -1128,7 +1144,7 @@ static int fts_irq_read_report(struct fts_ts_data *ts_data)
 				events[i].p =
 					touch_buf[FTS_TOUCH_OFF_PRE + base];
 				events[i].area =
-					touch_buf[FTS_TOUCH_OFF_AREA + base];
+					touch_buf[FTS_TOUCH_OFF_AREA + base] >> 4;
 			}
 			FTS_DEBUG("x:%d,y:%d", events[i].x, events[i].y);
 			if (events[i].p <= 0)
@@ -1423,9 +1439,9 @@ static int fts_input_init(struct fts_ts_data *ts_data)
 	input_set_abs_params(input_dev, ABS_MT_TRACKING_ID, 0, 0x0F, 0, 0);
 #endif
 	input_set_abs_params(input_dev, ABS_MT_POSITION_X, pdata->x_min,
-			     pdata->x_max, 0, 0);
+			     pdata->x_max - 1, 0, 0);
 	input_set_abs_params(input_dev, ABS_MT_POSITION_Y, pdata->y_min,
-			     pdata->y_max, 0, 0);
+			     pdata->y_max - 1, 0, 0);
 	input_set_abs_params(input_dev, ABS_MT_TOUCH_MAJOR, 0, 0xFF, 0, 0);
 #if FTS_REPORT_PRESSURE_EN
 	input_set_abs_params(input_dev, ABS_MT_PRESSURE, 0, 0xFF, 0, 0);
@@ -1939,26 +1955,19 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 	ret = of_property_read_u32_array(np, "focaltech,touch-def-array",
 					 pdata->touch_def_array, 4);
-	if (ret < 0) {
-		FTS_ERROR(
-			"Unable to get touch default array, please check dts");
-		return ret;
-	}
+	if (ret < 0)
+		FTS_INFO("touch default array not in dts, using defaults");
 
 	ret = of_property_read_u32_array(np, "focaltech,touch-range-array",
 					 pdata->touch_range_array, 5);
-	if (ret < 0) {
-		FTS_ERROR("Unable to get touch range array, please check dts");
-		return ret;
-	}
+	if (ret < 0)
+		FTS_INFO("touch range array not in dts, using defaults");
 
 	ret = of_property_read_u32_array(np, "focaltech,touch-expert-array",
 					 pdata->touch_expert_array,
 					 4 * EXPERT_ARRAY_SIZE);
-	if (ret < 0) {
-		FTS_ERROR("Unable to get touch expert array, please check dts");
-		return ret;
-	}
+	if (ret < 0)
+		FTS_INFO("touch expert array not in dts, using defaults");
 #endif
 
 	FTS_FUNC_EXIT();
@@ -2117,6 +2126,52 @@ static int drm_check_dt(struct device_node *np)
 	return PTR_ERR(panel);
 }
 
+static void fts_fps_work(struct work_struct *work)
+{
+	struct fts_ts_data *ts_data =
+		container_of(work, struct fts_ts_data, fps_work);
+	u8 cmd = ts_data->fps_cmd;
+
+	if (ts_data->suspended) {
+		FTS_INFO("tp in suspend status now, fps config put-off to resume");
+		return;
+	}
+	if (!fts_write_reg(FTS_REG_FPS_VALUE, cmd))
+		FTS_INFO("config touch work with %d fps (0x%02x) successful",
+			 ts_data->fps_state, cmd);
+}
+
+static void fts_update_fps_state(struct fts_ts_data *ts_data, u32 fps)
+{
+	u8 cmd = 0;
+
+	switch (fps) {
+	case 30:
+		cmd = 0x1e;
+		break;
+	case 60:
+		cmd = 0x3c;
+		break;
+	case 90:
+		cmd = 0x5a;
+		break;
+	case 120:
+		cmd = 0x78;
+		break;
+	case 144:
+		cmd = 0x90;
+		break;
+	default:
+		return;
+	}
+	if (ts_data->fps_state == fps && ts_data->fps_cmd == cmd)
+		return;
+	ts_data->fps_state = fps;
+	ts_data->fps_cmd = cmd;
+	if (ts_data->ts_workqueue)
+		queue_work(ts_data->ts_workqueue, &ts_data->fps_work);
+}
+
 static void fts_panel_notifier_callback(enum panel_event_notifier_tag tag,
 		struct panel_event_notification *notification, void *client_data)
 {
@@ -2127,10 +2182,12 @@ static void fts_panel_notifier_callback(enum panel_event_notifier_tag tag,
 
 	switch (notification->notif_type) {
 	case DRM_PANEL_EVENT_BLANK:
+#ifdef FTS_TOUCHSCREEN_FOD
 		if (fts_data->finger_in_fod &&
 		    fts_data->fod_status != -1 &&
 		    fts_data->fod_status != 100)
 			fts_data->fod_finger_skip = true;
+#endif
 		fallthrough;
 	case DRM_PANEL_EVENT_BLANK_LP:
 		if (notification->notif_data.early_trigger) {
@@ -2141,10 +2198,19 @@ static void fts_panel_notifier_callback(enum panel_event_notifier_tag tag,
 		break;
 	case DRM_PANEL_EVENT_UNBLANK:
 		if (!notification->notif_data.early_trigger) {
+			if (notification->notif_data.new_fps)
+				fts_update_fps_state(fts_data,
+					notification->notif_data.new_fps);
 			flush_workqueue(fts_data->ts_workqueue);
 			queue_work(fts_data->ts_workqueue,
 				   &fts_data->resume_work);
 		}
+		break;
+	case DRM_PANEL_EVENT_FPS_CHANGE:
+		if (!notification->notif_data.early_trigger &&
+		    notification->notif_data.new_fps)
+			fts_update_fps_state(fts_data,
+				notification->notif_data.new_fps);
 		break;
 	default:
 		break;
@@ -2240,67 +2306,59 @@ static void fts_restore_normal_mode(void)
 {
 	int i;
 
-	for (i = 0; i <= Touch_Panel_Orientation; i++) {
-		if (i != Touch_Panel_Orientation)
-			fts_restore_mode_value(i, GET_DEF_VALUE);
-	}
+	for (i = 0; i < Touch_Panel_Orientation; i++)
+		fts_restore_mode_value(i, GET_DEF_VALUE);
 }
 
-static void fts_config_game_mode_cmd(struct fts_ts_data *ts_data, u8 *cmd,
-				     bool is_expert_mode)
+static void fts_write_touchfeature_reg(int mode)
 {
-	int temp_value;
-	struct fts_ts_platform_data *pdata = ts_data->pdata;
+	int ret = 0;
+	u8 temp_value =
+		(u8)xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE];
 
-	temp_value = xiaomi_touch_interfaces
-			     .touch_mode[Touch_Game_Mode][SET_CUR_VALUE];
-	cmd[1] = (u8)(temp_value);
-	temp_value = xiaomi_touch_interfaces
-			     .touch_mode[Touch_Active_MODE][SET_CUR_VALUE];
-	cmd[2] = (u8)(temp_value ? 30 : 3);
-	if (is_expert_mode) {
-		temp_value =
-			xiaomi_touch_interfaces
-				.touch_mode[Touch_Expert_Mode][SET_CUR_VALUE];
-		cmd[3] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4));
-		cmd[4] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 1));
-		cmd[5] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 2));
-		cmd[6] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 3));
+	switch (mode) {
+	case Touch_Game_Mode:
+		ret = fts_write_reg(FTS_REG_GAME_MODE_EN, temp_value);
+		if (!temp_value)
+			fts_restore_normal_mode();
+		break;
+	case Touch_UP_THRESHOLD:
+		ret = fts_write_reg(FTS_REG_SENSIVITY, temp_value);
+		break;
+	case Touch_Tolerance:
+		ret = fts_write_reg(FTS_REG_THDIFF, 3 - temp_value);
+		break;
+	case Touch_Edge_Filter:
+		ret = fts_write_reg(FTS_REG_EDGE_FILTER_LEVEL, temp_value);
+		break;
+	case Touch_Panel_Orientation:
+		if (temp_value == PANEL_ORIENTATION_DEGREE_90)
+			temp_value = 1;
+		else if (temp_value == PANEL_ORIENTATION_DEGREE_270)
+			temp_value = 2;
+		else
+			temp_value = 0;
+		ret = fts_write_reg(FTS_REG_ORIENTATION, temp_value);
+		break;
+	case Touch_Active_MODE:
+		break;
+	default:
+		ret = -1;
+		break;
+	}
+	if (ret < 0) {
+		FTS_ERROR("write mode:%d reg failed", mode);
 	} else {
-		temp_value =
-			xiaomi_touch_interfaces
-				.touch_mode[Touch_Tolerance][SET_CUR_VALUE];
-		cmd[3] = (u8)(*(pdata->touch_range_array + temp_value - 1));
-
-		temp_value =
-			xiaomi_touch_interfaces
-				.touch_mode[Touch_UP_THRESHOLD][SET_CUR_VALUE];
-		cmd[4] = (u8)(*(pdata->touch_range_array + temp_value - 1));
-
-		temp_value =
-			xiaomi_touch_interfaces.touch_mode[Touch_Aim_Sensitivity]
-							  [SET_CUR_VALUE];
-		cmd[5] = (u8)(*(pdata->touch_range_array + temp_value - 1));
-
-		temp_value =
-			xiaomi_touch_interfaces
-				.touch_mode[Touch_Tap_Stability][SET_CUR_VALUE];
-		cmd[6] = (u8)(*(pdata->touch_range_array + temp_value - 1));
+		FTS_INFO("write mode:%d value:%d success", mode, temp_value);
+		xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE] =
+			temp_value;
 	}
 }
 
 static void fts_update_touchmode_data(struct fts_ts_data *ts_data)
 {
-	int ret = 0;
 	int mode = 0;
-	u8 mode_set_value = 0;
-	u8 mode_addr = 0;
-	bool game_mode_state_change = false;
-	u8 cmd[7] = { 0xC1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+	u8 temp_value;
 
 #if defined(CONFIG_PM) && FTS_PATCH_COMERR_PM
 	if (ts_data && ts_data->pm_suspend) {
@@ -2311,86 +2369,26 @@ static void fts_update_touchmode_data(struct fts_ts_data *ts_data)
 #endif
 	pm_stay_awake(ts_data->dev);
 	mutex_lock(&ts_data->cmd_update_mutex);
-
-	fts_config_game_mode_cmd(ts_data, cmd, ts_data->is_expert_mode);
-	ret = fts_write(cmd, sizeof(cmd));
-	if (ret < 0) {
-		FTS_ERROR("write game mode parameter failed\n");
-	} else {
-		FTS_INFO(
-			"update game mode cmd: %02X,%02X,%02X,%02X,%02X,%02X,%02X",
-			cmd[0], cmd[1], cmd[2], cmd[3], cmd[4], cmd[5], cmd[6]);
-
-		for (mode = Touch_Game_Mode; mode <= Touch_Expert_Mode;
-		     mode++) {
-			if (mode == Touch_Game_Mode &&
-			    (xiaomi_touch_interfaces
-				     .touch_mode[mode][GET_CUR_VALUE] !=
-			     xiaomi_touch_interfaces
-				     .touch_mode[mode][SET_CUR_VALUE])) {
-				game_mode_state_change = true;
-				fts_data->gamemode_enabled =
-					xiaomi_touch_interfaces
-						.touch_mode[mode][SET_CUR_VALUE];
-			}
-			xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE] =
-				xiaomi_touch_interfaces
-					.touch_mode[mode][SET_CUR_VALUE];
-		}
+	for (mode = 0; mode <= Touch_Panel_Orientation; mode++) {
+		temp_value =
+			xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE];
+		if (temp_value ==
+		    xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE])
+			continue;
+		fts_write_touchfeature_reg(mode);
 	}
-
-	mode = Touch_Panel_Orientation;
-	mode_set_value =
-		xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE];
-	if (mode_set_value !=
-		    xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE] ||
-	    game_mode_state_change) {
-		mode_addr = FTS_REG_ORIENTATION;
-		game_mode_state_change = false;
-		if (mode_set_value == PANEL_ORIENTATION_DEGREE_0 ||
-		    mode_set_value == PANEL_ORIENTATION_DEGREE_180) {
-			mode_set_value = ORIENTATION_0_OR_180;
-		} else if (mode_set_value == PANEL_ORIENTATION_DEGREE_90) {
-			mode_set_value = fts_data->gamemode_enabled ?
-						 GAME_ORIENTATION_90 :
-						 NORMAL_ORIENTATION_90;
-		} else if (mode_set_value == PANEL_ORIENTATION_DEGREE_270) {
-			mode_set_value = fts_data->gamemode_enabled ?
-						 GAME_ORIENTATION_270 :
-						 NORMAL_ORIENTATION_270;
-		}
-		ret = fts_write_reg(mode_addr, mode_set_value);
-		if (ret < 0) {
-			FTS_ERROR("write touch mode:%d reg failed", mode);
-		} else {
-			FTS_INFO("write touch mode:%d, value: %d, addr:0x%02X",
-				 mode, mode_set_value, mode_addr);
-			xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE] =
-				xiaomi_touch_interfaces
-					.touch_mode[mode][SET_CUR_VALUE];
-		}
-	}
-
-	mode = Touch_Edge_Filter;
-	mode_set_value =
-		xiaomi_touch_interfaces.touch_mode[mode][SET_CUR_VALUE];
-	if (mode_set_value !=
-	    xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE]) {
-		mode_addr = FTS_REG_EDGE_FILTER_LEVEL;
-		ret = fts_write_reg(mode_addr, mode_set_value);
-		if (ret < 0) {
-			FTS_ERROR("write touch mode:%d reg failed", mode);
-		} else {
-			FTS_INFO("write touch mode:%d, value: %d, addr:0x%02X",
-				 mode, mode_set_value, mode_addr);
-			xiaomi_touch_interfaces.touch_mode[mode][GET_CUR_VALUE] =
-				xiaomi_touch_interfaces
-					.touch_mode[mode][SET_CUR_VALUE];
-		}
-	}
-
 	mutex_unlock(&ts_data->cmd_update_mutex);
 	pm_relax(ts_data->dev);
+}
+
+static void fts_power_status_handler(struct fts_ts_data *ts_data, int value)
+{
+	if (value) {
+		queue_work(ts_data->ts_workqueue, &ts_data->resume_work);
+	} else {
+		cancel_work_sync(&ts_data->resume_work);
+		fts_ts_suspend(ts_data->dev);
+	}
 }
 
 static int fts_set_cur_value(int mode, int value)
@@ -2420,19 +2418,10 @@ static int fts_set_cur_value(int mode, int value)
 		return 0;
 	}
 
-	if (mode == Touch_Expert_Mode) {
-		FTS_INFO("Enter Mode:Expert_Mode");
-		fts_data->is_expert_mode = true;
-	} else if (mode >= Touch_UP_THRESHOLD && mode <= Touch_Tap_Stability)
-		fts_data->is_expert_mode = false;
-
-	/* orientation for IC:
-	 * 0: vertival
-	 * 1: left horizontal at normal mode
-	 * 2: right horizontal at normal mode
-	 * 3: left horizontal at game mode
-	 * 4: right horizontal at game mode
-	 */
+	if (mode == Touch_Power_Status && value >= 0) {
+		fts_power_status_handler(fts_data, value);
+		return 0;
+	}
 
 	if (mode > Touch_Panel_Orientation) {
 		FTS_ERROR("game mode:%d don't support", mode);
@@ -2459,12 +2448,11 @@ static int fts_reset_mode(int mode)
 {
 	if (mode == Touch_Game_Mode) {
 		fts_restore_normal_mode();
-		fts_data->gamemode_enabled = false;
-		fts_data->is_expert_mode = false;
-	} else if (mode < Touch_Report_Rate)
+	} else if (mode < Touch_Report_Rate) {
 		fts_restore_mode_value(mode, GET_DEF_VALUE);
-	else
+	} else {
 		FTS_ERROR("mode:%d don't support", mode);
+	}
 
 	FTS_INFO("mode:%d reset", mode);
 
@@ -2506,24 +2494,6 @@ static int fts_get_mode_all(int mode, int *value)
 	return 0;
 }
 
-static void fts_game_mode_recovery(struct fts_ts_data *ts_data)
-{
-	xiaomi_touch_interfaces.touch_mode[Touch_Game_Mode][GET_CUR_VALUE] =
-		xiaomi_touch_interfaces
-			.touch_mode[Touch_Game_Mode][GET_DEF_VALUE];
-
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Panel_Orientation][GET_CUR_VALUE] =
-		xiaomi_touch_interfaces
-			.touch_mode[Touch_Panel_Orientation][GET_DEF_VALUE];
-
-	xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][GET_CUR_VALUE] =
-		xiaomi_touch_interfaces
-			.touch_mode[Touch_Edge_Filter][GET_DEF_VALUE];
-
-	fts_update_touchmode_data(ts_data);
-}
-
 static void fts_palm_mode_recovery(struct fts_ts_data *ts_data)
 {
 	int ret = 0;
@@ -2536,8 +2506,6 @@ static void fts_palm_mode_recovery(struct fts_ts_data *ts_data)
 
 static void fts_init_touchmode_data(struct fts_ts_data *ts_data)
 {
-	struct fts_ts_platform_data *pdata = ts_data->pdata;
-
 	/* Touch Game Mode Switch */
 	xiaomi_touch_interfaces.touch_mode[Touch_Game_Mode][GET_MAX_VALUE] = 1;
 	xiaomi_touch_interfaces.touch_mode[Touch_Game_Mode][GET_MIN_VALUE] = 0;
@@ -2559,54 +2527,24 @@ static void fts_init_touchmode_data(struct fts_ts_data *ts_data)
 
 	/* UP_THRESHOLD */
 	xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][GET_MAX_VALUE] =
-		5;
+		3;
 	xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][GET_MIN_VALUE] =
-		1;
+		0;
 	xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][GET_DEF_VALUE] =
-		pdata->touch_def_array[0];
+		0;
 	xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][SET_CUR_VALUE] =
-		pdata->touch_def_array[0];
+		0;
 	xiaomi_touch_interfaces.touch_mode[Touch_UP_THRESHOLD][GET_CUR_VALUE] =
-		pdata->touch_def_array[0];
+		0;
 
-	/*  Tolerance */
-	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_MAX_VALUE] = 5;
-	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_MIN_VALUE] = 1;
-	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_DEF_VALUE] =
-		pdata->touch_def_array[1];
-	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][SET_CUR_VALUE] =
-		pdata->touch_def_array[1];
-	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_CUR_VALUE] =
-		pdata->touch_def_array[1];
+	/* Tolerance */
+	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_MAX_VALUE] = 3;
+	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_MIN_VALUE] = 0;
+	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_DEF_VALUE] = 0;
+	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][SET_CUR_VALUE] = 0;
+	xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][GET_CUR_VALUE] = 0;
 
-	/*  Aim_Sensitivity */
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Aim_Sensitivity][GET_MAX_VALUE] = 5;
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Aim_Sensitivity][GET_MIN_VALUE] = 1;
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Aim_Sensitivity][GET_DEF_VALUE] =
-		pdata->touch_def_array[2];
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Aim_Sensitivity][SET_CUR_VALUE] =
-		pdata->touch_def_array[2];
-	xiaomi_touch_interfaces
-		.touch_mode[Touch_Aim_Sensitivity][GET_CUR_VALUE] =
-		pdata->touch_def_array[2];
-
-	/*  Tap_Stability */
-	xiaomi_touch_interfaces.touch_mode[Touch_Tap_Stability][GET_MAX_VALUE] =
-		5;
-	xiaomi_touch_interfaces.touch_mode[Touch_Tap_Stability][GET_MIN_VALUE] =
-		1;
-	xiaomi_touch_interfaces.touch_mode[Touch_Tap_Stability][GET_DEF_VALUE] =
-		pdata->touch_def_array[3];
-	xiaomi_touch_interfaces.touch_mode[Touch_Tap_Stability][SET_CUR_VALUE] =
-		pdata->touch_def_array[3];
-	xiaomi_touch_interfaces.touch_mode[Touch_Tap_Stability][GET_CUR_VALUE] =
-		pdata->touch_def_array[3];
-
-	/* panel orientation*/
+	/* panel orientation */
 	xiaomi_touch_interfaces
 		.touch_mode[Touch_Panel_Orientation][GET_MAX_VALUE] = 3;
 	xiaomi_touch_interfaces
@@ -2618,19 +2556,7 @@ static void fts_init_touchmode_data(struct fts_ts_data *ts_data)
 	xiaomi_touch_interfaces
 		.touch_mode[Touch_Panel_Orientation][GET_CUR_VALUE] = 0;
 
-	/* Expert_Mode*/
-	xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][GET_MAX_VALUE] =
-		3;
-	xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][GET_MIN_VALUE] =
-		1;
-	xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][GET_DEF_VALUE] =
-		1;
-	xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][SET_CUR_VALUE] =
-		1;
-	xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][GET_CUR_VALUE] =
-		1;
-
-	/* edge filter area*/
+	/* edge filter area */
 	xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][GET_MAX_VALUE] =
 		3;
 	xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][GET_MIN_VALUE] =
@@ -2658,11 +2584,11 @@ static int fts_read_palm_data(void)
 		FTS_ERROR("read palm data error\n");
 		return -EINVAL;
 	}
-	if (reg_value == 0x01)
+	if (reg_value == 0x40)
 		update_palm_sensor_value(1);
-	else if (reg_value == 0x00)
+	else if (reg_value == 0x80)
 		update_palm_sensor_value(0);
-	if (reg_value == 0x00 || reg_value == 0x01)
+	if (reg_value == 0x40 || reg_value == 0x80)
 		FTS_INFO("update palm data:0x%02X", reg_value);
 	return 0;
 }
@@ -2846,6 +2772,18 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	if (ret)
 		FTS_ERROR("get lockdown information fails");
 
+	/* Reset out of bootloader mode so internal flash FW boots (FT3658U) */
+	fts_reset_proc(200);
+	{
+		u8 idh = 0, idl = 0, fwver = 0;
+
+		fts_read_reg(FTS_REG_CHIP_ID, &idh);
+		fts_read_reg(FTS_REG_CHIP_ID2, &idl);
+		fts_read_reg(FTS_REG_FW_VER, &fwver);
+		FTS_INFO("FT3658U running FW: chip_id=0x%02x%02x fw_ver=0x%02x",
+			 idh, idl, fwver);
+	}
+
 	ret = fts_create_apk_debug_channel(ts_data);
 	if (ret)
 		FTS_ERROR("create apk debug node fail");
@@ -2894,8 +2832,12 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 		INIT_WORK(&ts_data->resume_work, fts_resume_work);
 		INIT_WORK(&ts_data->suspend_work, fts_suspend_work);
 		INIT_WORK(&ts_data->power_supply_work, fts_power_supply_work);
+		INIT_WORK(&ts_data->fps_work, fts_fps_work);
 	}
+	ts_data->fps_state = 60;
+	ts_data->fps_cmd = 0x3c;
 
+#ifdef FTS_TOUCHSCREEN_FOD
 	if (ts_data->fts_tp_class == NULL) {
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 		ts_data->fts_tp_class = get_xiaomi_touch_class();
@@ -2919,6 +2861,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 			}
 		}
 	}
+#endif
 
 #if defined(CONFIG_PM) && FTS_PATCH_COMERR_PM
 	init_completion(&ts_data->pm_completion);
@@ -2948,9 +2891,11 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	fts_init_xiaomi_touchfeature(ts_data);
 	FTS_FUNC_EXIT();
 	return 0;
+#ifdef FTS_TOUCHSCREEN_FOD
 err_class_create:
 	class_destroy(ts_data->fts_tp_class);
 	ts_data->fts_tp_class = NULL;
+#endif
 
 err_irq_req:
 #if FTS_POWER_SOURCE_CUST_EN
@@ -2982,6 +2927,7 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 
 	cancel_work_sync(&fts_data->resume_work);
 	cancel_work_sync(&fts_data->suspend_work);
+	cancel_work_sync(&fts_data->fps_work);
 	fts_point_report_check_exit(ts_data);
 	fts_release_apk_debug_channel(ts_data);
 	fts_remove_proc(ts_data);
@@ -3081,11 +3027,20 @@ static int fts_ts_suspend(struct device *dev)
 #endif
 
 	fts_esdcheck_suspend(ts_data);
+
+	ret = fts_read_reg(FTS_REG_FREQUENCY_VAL1, &ts_data->freq_val1);
+	if (ret < 0)
+		FTS_ERROR("read frequency reg1 fail, ret=%d", ret);
+	ret = fts_read_reg(FTS_REG_FREQUENCY_VAL2, &ts_data->freq_val2);
+	if (ret < 0)
+		FTS_ERROR("read frequency reg2 fail, ret=%d", ret);
+
 	FTS_INFO("%s : gesture_support:%d  poweroff_on_sleep:%d ", __func__,
 		 ts_data->gesture_support, ts_data->poweroff_on_sleep);
 	if (ts_data->gesture_support && !ts_data->poweroff_on_sleep)
 		fts_gesture_suspend(ts_data);
 	else {
+		fts_irq_disable();
 		FTS_INFO("make TP enter into sleep mode");
 		ret = fts_write_reg(FTS_REG_POWER_MODE,
 				    FTS_REG_POWER_MODE_SLEEP);
@@ -3102,6 +3057,7 @@ static int fts_ts_suspend(struct device *dev)
 static int fts_ts_resume(struct device *dev)
 {
 	struct fts_ts_data *ts_data = fts_data;
+	int ret = 0;
 
 	FTS_FUNC_ENTER();
 	if (!ts_data->suspended) {
@@ -3119,9 +3075,23 @@ static int fts_ts_resume(struct device *dev)
 		fts_reset_proc(200);
 		fts_release_all_finger();
 	}
+#else
+	fts_release_all_finger();
+	if (!ts_data->ic_info.is_incell)
+		fts_reset_proc(200);
 #endif
 
 	fts_wait_tp_to_valid();
+
+	ret = fts_write_reg(FTS_REG_FREQUENCY_VAL1, ts_data->freq_val1);
+	if (ret < 0)
+		FTS_ERROR("write frequency reg1 fail, ret=%d", ret);
+	ret = fts_write_reg(FTS_REG_FREQUENCY_VAL2, ts_data->freq_val2);
+	if (ret < 0)
+		FTS_ERROR("write frequency reg2 fail, ret=%d", ret);
+	if (ts_data->fps_cmd)
+		fts_write_reg(FTS_REG_FPS_VALUE, ts_data->fps_cmd);
+
 	fts_ex_mode_recovery(ts_data);
 
 	fts_esdcheck_resume(ts_data);
@@ -3137,6 +3107,8 @@ static int fts_ts_resume(struct device *dev)
 		fts_write_reg(FTS_REG_CHARGER_MODE_EN, true);
 	if (ts_data->gesture_support && !ts_data->poweroff_on_sleep)
 		fts_gesture_resume(ts_data);
+	else
+		fts_irq_enable();
 	ts_data->poweroff_on_sleep = false;
 #ifdef FTS_TOUCHSCREEN_FOD
 	fts_gesture_reg_write(FTS_REG_GESTURE_DOUBLETAP_ON, false);
@@ -3222,6 +3194,7 @@ static int fts_ts_probe(struct spi_device *spi)
 #else
 	spi->mode = SPI_MODE_0;
 #endif
+	spi->max_speed_hz = 12000000;
 	spi->bits_per_word = 8;
 	ret = spi_setup(spi);
 	if (ret) {
@@ -3267,6 +3240,9 @@ static const struct spi_device_id fts_ts_id[] = {
 static const struct of_device_id fts_dt_match[] = {
 	{
 		.compatible = "focaltech,3680-spi",
+	},
+	{
+		.compatible = "xiaomi,k9-spi",
 	},
 	{},
 };
