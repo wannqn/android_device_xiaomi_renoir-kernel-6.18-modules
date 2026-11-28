@@ -3,6 +3,7 @@
 # for building camera.ko out of tree against the lahaina modules_prepare output.
 
 ccflags-y += -DCONFIG_INTERCONNECT_QCOM=1
+ccflags-y += -DCONFIG_MSM_GLOBAL_SYNX=1
 ccflags-y += -DCONFIG_SPECTRA_ISP=1
 ccflags-y += -DCONFIG_SPECTRA_ICP=1
 ccflags-y += -DCONFIG_SPECTRA_JPEG=1
@@ -13,8 +14,9 @@ ccflags-y += -DCONFIG_SPECTRA_LRME=1
 ccflags-y += -D__NO_FORTIFY -fstrict-flex-arrays=0
 ccflags-y += -DCAMERA_COMPILE_BY=\"redwood\" -DCAMERA_COMPILE_HOST=\"kbuild\" -DCAMERA_COMPILE_TIME=\"redwood\"
 
+SYNX_ROOT := /home/wannq/new_kernel_test/redwood-6.18-modules/redwood/synx
 cam_include_dirs := $(shell dirname `find $(CAMERA_KERNEL_ROOT)/drivers $(CAMERA_KERNEL_ROOT)/include -name '*.h'` | sort -u)
-LINUXINCLUDE := -I$(SOC_INCLUDE) $(LINUXINCLUDE) -I$(CAMERA_KERNEL_ROOT)/include/uapi/camera -I$(CAMERA_KERNEL_ROOT)/include/uapi $(addprefix -I,$(cam_include_dirs)) -I$(CAMERA_KERNEL_ROOT)
+LINUXINCLUDE := -I$(SOC_INCLUDE) -I$(SYNX_ROOT) -I$(SYNX_ROOT)/include -I$(SYNX_ROOT)/include/uapi $(LINUXINCLUDE) -I$(CAMERA_KERNEL_ROOT)/include/uapi/camera -I$(CAMERA_KERNEL_ROOT)/include/uapi $(addprefix -I,$(cam_include_dirs)) -I$(CAMERA_KERNEL_ROOT)
 
 camera-y := \
 	drivers/cam_req_mgr/cam_req_mgr_core.o \

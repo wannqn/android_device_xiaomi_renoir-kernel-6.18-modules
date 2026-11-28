@@ -390,8 +390,44 @@ int cam_mem_mgr_cache_ops(struct cam_mem_cache_ops_cmd *cmd)
 	}
 
 #if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
-	CAM_DBG(CAM_MEM, "Calling dmap buf APIs for cache operations");
-	cache_dir = DMA_BIDIRECTIONAL;
+	/*
+	 * On Linux 6.18 arm64, arch_sync_dma_for_device() only cleans
+	 * (dcache_clean_poc) and arch_sync_dma_for_cpu() only invalidates
+	 * (dcache_inval_poc, and is a no-op for DMA_TO_DEVICE).
+	 * Map each CAM_MEM_* op to the matching dma-buf sync direction/order.
+	 */
+	switch (cmd->mem_cache_ops) {
+	case CAM_MEM_CLEAN_CACHE:
+		rc = dma_buf_end_cpu_access(tbl.bufq[idx].dma_buf,
+			DMA_TO_DEVICE);
+		if (rc)
+			CAM_ERR(CAM_MEM, "dma end access failed rc=%d", rc);
+		break;
+	case CAM_MEM_INV_CACHE:
+		rc = dma_buf_begin_cpu_access(tbl.bufq[idx].dma_buf,
+			DMA_FROM_DEVICE);
+		if (rc)
+			CAM_ERR(CAM_MEM, "dma begin access failed rc=%d", rc);
+		break;
+	case CAM_MEM_CLEAN_INV_CACHE:
+		rc = dma_buf_end_cpu_access(tbl.bufq[idx].dma_buf,
+			DMA_BIDIRECTIONAL);
+		if (rc) {
+			CAM_ERR(CAM_MEM, "dma end access failed rc=%d", rc);
+			break;
+		}
+		rc = dma_buf_begin_cpu_access(tbl.bufq[idx].dma_buf,
+			DMA_BIDIRECTIONAL);
+		if (rc)
+			CAM_ERR(CAM_MEM, "dma begin access failed rc=%d", rc);
+		break;
+	default:
+		CAM_ERR(CAM_MEM, "invalid cache ops :%d", cmd->mem_cache_ops);
+		rc = -EINVAL;
+		break;
+	}
+	(void)cache_dir;
+	goto end;
 #else
 	unsigned long dmabuf_flag = 0;
 	rc = dma_buf_get_flags(tbl.bufq[idx].dma_buf, &dmabuf_flag);
@@ -490,12 +526,13 @@ static int cam_mem_mgr_get_dma_heaps(void)
 	}
 
 	tbl.secure_display_heap = dma_heap_find("qcom,display");
+	if (IS_ERR_OR_NULL(tbl.secure_display_heap))
+		tbl.secure_display_heap = dma_heap_find("qcom,secure-display");
 	if (IS_ERR_OR_NULL(tbl.secure_display_heap)) {
 		rc = PTR_ERR(tbl.secure_display_heap);
-		CAM_ERR(CAM_MEM, "qcom,display heap not found, rc=%d",
+		CAM_WARN(CAM_MEM, "qcom,display/secure-display heap not found, rc=%d",
 			rc);
 		tbl.secure_display_heap = NULL;
-		goto put_heaps;
 	}
 
 	tbl.camera_heap = dma_heap_find("qcom,camera");

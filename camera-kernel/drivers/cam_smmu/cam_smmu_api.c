@@ -1824,6 +1824,11 @@ cam_smmu_get_pool_for_region(struct cam_context_bank_info *cb,
 	}
 }
 
+static bool cam_smmu_buf_is_cached(struct dma_buf *buf)
+{
+	return buf && (!buf->exp_name || !strstr(buf->exp_name, "uncached"));
+}
+
 int cam_smmu_reserve_sec_heap(int32_t smmu_hdl,
 	struct dma_buf *buf,
 	dma_addr_t *iova,
@@ -1893,7 +1898,10 @@ int cam_smmu_reserve_sec_heap(int32_t smmu_hdl,
 	sec_heap_iova_len = iommu_cb_set.cb_info[idx].secheap_info.iova_len;
 
 	prot = IOMMU_READ | IOMMU_WRITE;
-	if (iommu_cb_set.force_cache_allocs)
+	if (iommu_cb_set.force_cache_allocs ||
+	    (iommu_cb_set.cb_info[idx].coherency_mode ==
+	     CAM_SMMU_DMA_COHERENT_HINT_CACHED &&
+	     cam_smmu_buf_is_cached(buf)))
 		prot |= IOMMU_CACHE;
 
 	size = iommu_map_sg(iommu_cb_set.cb_info[idx].domain,
@@ -2019,6 +2027,13 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 		goto err_out;
 	}
 
+	bool is_coherent = iommu_cb_set.force_cache_allocs ||
+		(cb->coherency_mode == CAM_SMMU_DMA_COHERENT_HINT_CACHED &&
+		 cam_smmu_buf_is_cached(buf));
+
+	if (is_coherent)
+		attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
+
 	table = cam_compat_dmabuf_map_attach(attach, dma_dir);
 	if (IS_ERR_OR_NULL(table)) {
 		rc = PTR_ERR(table);
@@ -2033,7 +2048,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 		goto err_buf_unmap_attach;
 	}
 
-	if (iommu_cb_set.force_cache_allocs)
+	if (is_coherent)
 		prot |= IOMMU_CACHE;
 
 	prot |= IOMMU_READ | IOMMU_WRITE;
@@ -2045,6 +2060,8 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 			iommu_cb_set.cb_info[idx].handle);
 		goto err_free_iova;
 	}
+	if (is_coherent)
+		dmb(ish);
 
 	if (region_id == CAM_SMMU_REGION_SHARED)
 		cb->shared_mapping_size += *len_ptr;
