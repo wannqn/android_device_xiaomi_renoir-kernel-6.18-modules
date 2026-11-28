@@ -596,16 +596,21 @@ static int __hdd_soc_probe(struct device *dev,
 	cds_set_recovery_in_progress(false);
 
 	errno = hdd_init_qdf_ctx(dev, bdev, bus_type, bid);
-	if (errno)
+	if (errno) {
+		pr_err("wlan: hdd_init_qdf_ctx failed %d\n", errno);
 		goto unlock;
+	}
 
 	errno = hdd_init_dma_mask(dev, bus_type);
-	if (errno)
+	if (errno) {
+		pr_err("wlan: hdd_init_dma_mask failed %d\n", errno);
 		goto unlock;
+	}
 
 	hdd_ctx = hdd_context_create(dev);
 	if (IS_ERR(hdd_ctx)) {
 		errno = PTR_ERR(hdd_ctx);
+		pr_err("wlan: hdd_context_create failed %d\n", errno);
 		goto assert_fail_count;
 	}
 
@@ -613,16 +618,20 @@ static int __hdd_soc_probe(struct device *dev,
 
 	if (status != QDF_STATUS_SUCCESS) {
 		errno = qdf_status_to_os_return(status);
+		pr_err("wlan: dp_prealloc_init failed %d\n", errno);
 		goto dp_prealloc_fail;
 	}
 
 	errno = hdd_wlan_startup(hdd_ctx);
-	if (errno)
+	if (errno) {
+		pr_err("wlan: hdd_wlan_startup failed %d\n", errno);
 		goto hdd_context_destroy;
+	}
 
 	status = hdd_psoc_create_vdevs(hdd_ctx);
 	if (QDF_IS_STATUS_ERROR(status)) {
 		errno = qdf_status_to_os_return(status);
+		pr_err("wlan: hdd_psoc_create_vdevs failed %d\n", errno);
 		goto wlan_exit;
 	}
 

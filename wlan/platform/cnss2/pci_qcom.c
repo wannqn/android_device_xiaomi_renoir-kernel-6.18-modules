@@ -553,8 +553,8 @@ static int cnss_pci_smmu_fault_handler(struct iommu_domain *domain,
 static
 void cnss_register_iommu_fault_handler(struct cnss_pci_data *pci_priv)
 {
-	qcom_iommu_set_fault_handler(pci_priv->iommu_domain,
-				     cnss_pci_smmu_fault_handler, pci_priv);
+	iommu_set_fault_handler(pci_priv->iommu_domain,
+				cnss_pci_smmu_fault_handler, pci_priv);
 }
 
 int cnss_pci_get_iommu_addr(struct cnss_pci_data *pci_priv,
@@ -609,14 +609,27 @@ int cnss_pci_get_iommu_addr(struct cnss_pci_data *pci_priv,
 		phys_addr_t iova;
 		size_t length;
 
+		const u32 *next;
+
 		/*
 		 * Skip the device phandle and if required later, we can
 		 * check if the device phandle matches with pci_dev->dev.of_node
 		 */
 		maps++;
 
-		maps = of_translate_dma_region(pci_dev->dev.of_node, maps,
+		next = of_translate_dma_region(pci_dev->dev.of_node, maps,
 					       &iova, &length);
+		if (!next) {
+			int na = of_n_addr_cells(of_node);
+			int ns = of_n_size_cells(of_node);
+
+			if (maps + na + ns > end)
+				break;
+			iova = of_read_number(maps, na);
+			length = of_read_number(maps + na, ns);
+			next = maps + na + ns;
+		}
+		maps = next;
 
 		/*
 		 * Assuming a single contiguous DMA address range
@@ -629,6 +642,9 @@ int cnss_pci_get_iommu_addr(struct cnss_pci_data *pci_priv,
 	}
 
 	of_node_put(of_node);
+
+	cnss_pr_info("SMMU IOVA window: start=%pa len=0x%zx\n",
+		     &pci_priv->smmu_iova_start, pci_priv->smmu_iova_len);
 
 	return (pci_priv->smmu_iova_start && pci_priv->smmu_iova_len) ?
 		0 : -EINVAL;

@@ -5,6 +5,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/soc/qcom/qmi.h>
 #include <linux/vmalloc.h>
 
@@ -18,6 +19,9 @@
 #define WLFW_CLIENT_ID			0x4b4e454c
 #define BDF_FILE_NAME_PREFIX		"bdwlan"
 #define ELF_BDF_FILE_NAME		"bdwlan.elf"
+#define ELF_BDF_FILE_NAME_K9		"bd_k9.elf"
+#define ELF_BDF_FILE_NAME_K9_GLOBAL	"bd_k9gl.elf"
+#define ELF_BDF_FILE_NAME_K9_JAPAN	"bd_k9jp.elf"
 #define ELF_BDF_FILE_NAME_GF		"bdwlang.elf"
 #define ELF_BDF_FILE_NAME_PREFIX	"bdwlan.e"
 #define ELF_BDF_FILE_NAME_GF_PREFIX	"bdwlang.e"
@@ -25,7 +29,7 @@
 #define BIN_BDF_FILE_NAME_GF		"bdwlang.bin"
 #define BIN_BDF_FILE_NAME_PREFIX	"bdwlan.b"
 #define BIN_BDF_FILE_NAME_GF_PREFIX	"bdwlang.b"
-#define REGDB_FILE_NAME			"regdb.bin"
+#define REGDB_FILE_NAME			"regdb_xiaomi.bin"
 #define HDS_FILE_NAME			"hds.bin"
 #define CHIP_ID_GF_MASK			0x10
 
@@ -452,6 +456,8 @@ static int cnss_wlfw_host_cap_send_sync(struct cnss_plat_data *plat_priv)
 			cnss_add_ddr_range(req->ddr_range,
 					   QMI_WLFW_MAX_HOST_DDR_RANGE_SIZE_V01,
 					   &i, msi_addr, msi_size);
+			cnss_pr_info("Host cap ddr_range[0]=0x%llx+0x%llx msi=0x%llx (lo=0x%x hi=0x%x)\n",
+				     iova_start, iova_size, msi_addr, msi_addr_low, msi_addr_high);
 		}
 	}
 
@@ -891,7 +897,23 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 				    filename_tmp, filename_len);
 		/* Board ID will be equal or less than 0xFF in GF mask case */
 		} else if (plat_priv->board_info.board_id == 0xFF) {
-			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
+			struct device_node *chosen = of_find_node_by_path("/chosen");
+			const char *bootargs = NULL;
+
+			if (chosen) {
+				of_property_read_string(chosen, "bootargs", &bootargs);
+				of_node_put(chosen);
+			}
+			if (bootargs && strstr(bootargs, "androidboot.hwc=GL"))
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME_K9_GLOBAL);
+			else if (bootargs && strstr(bootargs, "androidboot.hwc=JP"))
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME_K9_JAPAN);
+			else if (bootargs && strstr(bootargs, "renoir"))
+				snprintf(filename_tmp, filename_len,
+					 ELF_BDF_FILE_NAME_K9);
+			else if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
 				snprintf(filename_tmp, filename_len,
 					 ELF_BDF_FILE_NAME_GF);
 			else
@@ -1004,8 +1026,9 @@ int cnss_wlfw_bdf_dnld_send_sync(struct cnss_plat_data *plat_priv,
 	temp = fw_entry->data;
 	remaining = fw_entry->size;
 
-	cnss_pr_dbg("Downloading %s: %s, size: %u\n",
-		    cnss_bdf_type_to_str(bdf_type), filename, remaining);
+	cnss_pr_info("Downloading %s: %s, size: %u (board_id=0x%x)\n",
+		     cnss_bdf_type_to_str(bdf_type), filename, remaining,
+		     plat_priv->board_info.board_id);
 
 	while (remaining) {
 		req->valid = 1;

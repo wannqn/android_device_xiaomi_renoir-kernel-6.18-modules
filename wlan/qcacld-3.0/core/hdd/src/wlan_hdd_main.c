@@ -19062,11 +19062,25 @@ static int hdd_module_init(void)
 	return 0;
 }
 #else
+static struct delayed_work hdd_defer_load_work;
+static int hdd_defer_tries;
+
+static void hdd_defer_load_fn(struct work_struct *work)
+{
+	int ret = hdd_driver_load();
+
+	if (ret && ++hdd_defer_tries < 20) {
+		pr_info("wlan: deferred load retry %d (err=%d)\n",
+			hdd_defer_tries, ret);
+		schedule_delayed_work(&hdd_defer_load_work,
+				      msecs_to_jiffies(2000));
+	}
+}
+
 static int hdd_module_init(void)
 {
-	if (hdd_driver_load())
-		return -EINVAL;
-
+	INIT_DELAYED_WORK(&hdd_defer_load_work, hdd_defer_load_fn);
+	schedule_delayed_work(&hdd_defer_load_work, msecs_to_jiffies(3000));
 	return 0;
 }
 #endif

@@ -2850,7 +2850,7 @@ int cnss_enable_int_pow_amp_vreg(struct cnss_plat_data *plat_priv)
 	writel_relaxed(1, tcs_cmd);
 
 	data_val = readl_relaxed(tcs_cmd);
-	cnss_pr_dbg("Setup S3E TCS Addr: %x Data: %d\n", addr_val, data_val);
+	cnss_pr_info("Setup S3E TCS Addr: %x Data: %d\n", addr_val, data_val);
 	config_done = true;
 
 	return 0;
