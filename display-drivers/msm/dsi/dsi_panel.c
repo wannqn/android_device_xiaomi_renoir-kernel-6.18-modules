@@ -13,6 +13,7 @@
 #include <video/mipi_display.h>
 
 #include "dsi_panel.h"
+#include "mi_disp_k618.h"
 #include "dsi_ctrl_hw.h"
 #include "dsi_parser.h"
 #include "sde_dbg.h"
@@ -907,6 +908,7 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		break;
 	case DSI_BACKLIGHT_DCS:
 		rc = dsi_panel_update_backlight(panel, bl_lvl);
+		k618_mi_disp_bl(panel, bl_lvl);
 		break;
 	case DSI_BACKLIGHT_EXTERNAL:
 		break;
@@ -2604,6 +2606,16 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"Privacy layer not parsed from DTSI, generated dynamically",
 	"Brightness not parsed from DTSI, generated dynamically",
 	"qcom,mdss-dsi-custom-on-command",
+	"mi,mdss-dsi-dimmingon-command",
+	"mi,mdss-dsi-dimmingoff-command",
+	"mi,mdss-dsi-hbm-on-command",
+	"mi,mdss-dsi-hbm-off-command",
+	"mi,mdss-dsi-doze-hbm-command",
+	"mi,mdss-dsi-doze-lbm-command",
+	"mi,mdss-dsi-flat-mode-on-command",
+	"mi,mdss-dsi-flat-mode-off-command",
+	"mi,mdss-dsi-dc-on-command",
+	"mi,mdss-dsi-dc-off-command",
 };
 
 /**
@@ -2665,6 +2677,16 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"Privacy layer not parsed from DTSI, generated dynamically",
 	"Brightness not parsed from DTSI, generated dynamically",
 	"qcom,mdss-dsi-custom-on-command-state",
+	"mi,mdss-dsi-dimmingon-command-state",
+	"mi,mdss-dsi-dimmingoff-command-state",
+	"mi,mdss-dsi-hbm-on-command-state",
+	"mi,mdss-dsi-hbm-off-command-state",
+	"mi,mdss-dsi-doze-hbm-command-state",
+	"mi,mdss-dsi-doze-lbm-command-state",
+	"mi,mdss-dsi-flat-mode-on-command-state",
+	"mi,mdss-dsi-flat-mode-off-command-state",
+	"mi,mdss-dsi-dc-on-command-state",
+	"mi,mdss-dsi-dc-off-command-state",
 };
 
 /**
@@ -5995,6 +6017,7 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		if (rc)
 			DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 				panel->name, rc);
+		k618_mi_disp_post_lp(panel, SDE_MODE_DPMS_LP1, rc);
 	}
 
 exit:
@@ -6020,6 +6043,7 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 		if (rc)
 			DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 				panel->name, rc);
+		k618_mi_disp_post_lp(panel, SDE_MODE_DPMS_LP2, rc);
 	}
 
 exit:
@@ -6071,10 +6095,12 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	     panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
+	k618_mi_disp_pre_nolp(panel);
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP, false);
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
 		       panel->name, rc);
+	k618_mi_disp_post_nolp(panel, rc);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -7450,6 +7476,8 @@ int dsi_panel_switch(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_TIMING_SWITCH cmds, rc=%d\n",
 		       panel->name, rc);
+	else
+		k618_mi_disp_timing_switch(panel);
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -7509,6 +7537,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = true;
+	k618_mi_disp_panel_on(panel);
 
 error:
 	mutex_unlock(&panel->panel_lock);
@@ -7609,6 +7638,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	k618_mi_disp_panel_off(panel);
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;

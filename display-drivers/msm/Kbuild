@@ -371,6 +371,7 @@ msm_drm-$(CONFIG_DRM_MSM_DSI) += dsi/dsi_phy.o \
 				 dsi/dsi_display_manager.o \
 				 dsi/dsi_sim_bridge.o \
 				 dsi/dsi_panel.o \
+				 dsi/mi_disp_k618.o \
 				 dsi/dsi_clk_manager.o \
 				 dsi/dsi_display_test.o
 

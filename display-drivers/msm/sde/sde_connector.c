@@ -17,6 +17,7 @@
 #include <linux/string.h>
 #include <linux/file.h>
 #include "dsi_drm.h"
+#include "mi_disp_k618.h"
 #include "sde_crtc.h"
 #include "sde_rm.h"
 #include "sde_vm.h"
@@ -467,75 +468,6 @@ static const struct backlight_ops sde_backlight_device_ops = {
 	.get_brightness = sde_backlight_device_get_brightness,
 };
 
-static struct class *mi_disp_class;
-
-static ssize_t brightness_clone_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct sde_connector *c_conn = dev_get_drvdata(dev);
-
-	if (!c_conn || !c_conn->bl_device)
-		return -ENODEV;
-	return sysfs_emit(buf, "%d\n", c_conn->bl_device->props.brightness);
-}
-
-static ssize_t brightness_clone_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	struct sde_connector *c_conn = dev_get_drvdata(dev);
-	unsigned int val;
-	int rc;
-
-	if (!c_conn || !c_conn->bl_device)
-		return -ENODEV;
-	rc = kstrtouint(buf, 0, &val);
-	if (rc)
-		return rc;
-	if (val > c_conn->bl_device->props.max_brightness)
-		val = c_conn->bl_device->props.max_brightness;
-	c_conn->bl_device->props.brightness = val;
-	backlight_update_status(c_conn->bl_device);
-	return count;
-}
-
-static ssize_t max_brightness_clone_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	struct sde_connector *c_conn = dev_get_drvdata(dev);
-
-	if (!c_conn || !c_conn->bl_device)
-		return -ENODEV;
-	return sysfs_emit(buf, "%d\n", c_conn->bl_device->props.max_brightness);
-}
-
-static struct device_attribute dev_attr_brightness_clone = {
-	.attr = { .name = "brightness_clone", .mode = 0666 },
-	.show = brightness_clone_show,
-	.store = brightness_clone_store,
-};
-static DEVICE_ATTR_RO(max_brightness_clone);
-
-static void sde_mi_display_bl_register(struct sde_connector *c_conn, int idx)
-{
-	struct device *mi_dev;
-
-	if (!mi_disp_class) {
-		mi_disp_class = class_create("mi_display");
-		if (IS_ERR(mi_disp_class)) {
-			mi_disp_class = NULL;
-			return;
-		}
-	}
-	mi_dev = device_create(mi_disp_class, NULL, 0, c_conn,
-			"disp-DSI-%d", idx);
-	if (IS_ERR(mi_dev))
-		return;
-	if (device_create_file(mi_dev, &dev_attr_brightness_clone))
-		SDE_ERROR("failed to create brightness_clone sysfs\n");
-	if (device_create_file(mi_dev, &dev_attr_max_brightness_clone))
-		SDE_ERROR("failed to create max_brightness_clone sysfs\n");
-}
-
 static int sde_backlight_cooling_cb(struct notifier_block *nb,
 					unsigned long val, void *data)
 {
@@ -595,7 +527,7 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 		return -ENODEV;
 	}
 	c_conn->thermal_max_brightness = bl_config->brightness_max_level;
-	sde_mi_display_bl_register(c_conn, display_count);
+	k618_mi_disp_set_bl_dev(display_count, c_conn->bl_device);
 
 	/**
 	 * In TVM, thermal cooling device is not enabled. Registering with dummy

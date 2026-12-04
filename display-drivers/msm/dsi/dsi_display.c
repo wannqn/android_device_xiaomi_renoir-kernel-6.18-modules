@@ -20,6 +20,7 @@
 #include "msm_mmu.h"
 #include "dsi_display.h"
 #include "dsi_panel.h"
+#include "mi_disp_k618.h"
 #include "dsi_ctrl.h"
 #include "dsi_ctrl_hw.h"
 #include "dsi_drm.h"
@@ -7088,6 +7089,7 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 	if (rc)
 		goto end;
 
+	k618_mi_disp_attach(display);
 	return 0;
 end:
 	if (boot_disp) {
@@ -10284,6 +10286,7 @@ int dsi_display_enable(struct dsi_display *display)
 		display->panel->panel_initialized = true;
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
 		dsi_display_panel_id_notification(display);
+		k618_mi_disp_splash(display->panel);
 
 		/*
 		 * Bootloader leaves the panel in its default 60 Hz mode during
@@ -10799,6 +10802,15 @@ int dsi_display_ctl_post_transition(void *display)
 	return 0;
 }
 
+const char *k618_dsi_boot_param(int idx)
+{
+	if (idx == 0)
+		return dsi_display_primary;
+	if (idx == 1)
+		return dsi_display_secondary;
+	return NULL;
+}
+
 void __init dsi_display_register(void)
 {
 	dsi_phy_drv_register();
@@ -10806,6 +10818,7 @@ void __init dsi_display_register(void)
 
 	dsi_display_parse_boot_display_selection();
 
+	k618_mi_disp_init();
 	dsi_sim_bridge_register();
 	platform_driver_register(&dsi_display_driver);
 }
@@ -10814,6 +10827,7 @@ void __exit dsi_display_unregister(void)
 {
 	platform_driver_unregister(&dsi_display_driver);
 	dsi_sim_bridge_unregister();
+	k618_mi_disp_exit();
 	dsi_ctrl_drv_unregister();
 	dsi_phy_drv_unregister();
 }
