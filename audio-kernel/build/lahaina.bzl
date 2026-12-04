@@ -55,5 +55,7 @@ def define_lahaina():
             "CONFIG_SND_SOC_WCD_MBHC_ADC",
             "CONFIG_MSM_EXT_DISPLAY",
             "CONFIG_ELUS_PROXIMITY",
+            "CONFIG_TARGET_PRODUCT_RENOIR",
+            "CONFIG_SND_SOC_TFA9874_DAVI_I2S",
         ]
     )

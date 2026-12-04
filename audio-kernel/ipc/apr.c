@@ -15,6 +15,7 @@
 #include <linux/errno.h>
 #include <linux/fs.h>
 #include <linux/delay.h>
+#include <linux/jiffies.h>
 #include <linux/debugfs.h>
 #include <linux/platform_device.h>
 #include <linux/sysfs.h>
@@ -854,6 +855,36 @@ void apr_register_adsp_state_cb(void *adsp_cb, void *client_handle)
 	q6.client_handle = client_handle;
 }
 EXPORT_SYMBOL(apr_register_adsp_state_cb);
+
+void apr_schedule_adsp_restart(void)
+{
+	static DEFINE_SPINLOCK(adsp_restart_lock);
+	static unsigned long last_restart_jiffies;
+	static bool has_restarted;
+	unsigned long flags;
+
+	if (apr_get_q6_state() != APR_SUBSYS_LOADED) {
+		pr_warn("%s: ADSP not loaded (state=%d), skip restart\n",
+			__func__, apr_get_q6_state());
+		return;
+	}
+
+	spin_lock_irqsave(&adsp_restart_lock, flags);
+	if (has_restarted &&
+	    time_before(jiffies, last_restart_jiffies + msecs_to_jiffies(30000))) {
+		spin_unlock_irqrestore(&adsp_restart_lock, flags);
+		pr_warn_ratelimited("%s: ADSP restart cooldown active\n",
+				    __func__);
+		return;
+	}
+	last_restart_jiffies = jiffies;
+	has_restarted = true;
+	spin_unlock_irqrestore(&adsp_restart_lock, flags);
+
+	pr_err("%s: scheduling ADSP restart via adsp-loader\n", __func__);
+	schedule_work(&apr_cb_work);
+}
+EXPORT_SYMBOL(apr_schedule_adsp_restart);
 
 /**
  * apr_start_rx_rt - Clients call to vote for thread

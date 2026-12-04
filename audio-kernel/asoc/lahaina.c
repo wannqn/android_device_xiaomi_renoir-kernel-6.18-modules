@@ -44,13 +44,6 @@
 #include "lahaina-port-config.h"
 #include "msm_dailink.h"
 #include "msm_common.h"
-
-SND_SOC_DAILINK_DEFS(pri_tdm_rx_0_spkr,
-	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-tdm.36864")),
-	DAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-rx"),
-			   COMP_CODEC("aw88261-l", "aw88261-aif"),
-			   COMP_CODEC("aw88261-r", "aw88261-aif")),
-	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing")));
 #include <trace/hooks/sound.h>
 
 #define DRV_NAME "lahaina-asoc-snd"
@@ -511,19 +504,19 @@ static struct dev_config mi2s_tx_cfg[] = {
 static struct tdm_dev_config pri_tdm_dev_config[MAX_PATH][TDM_PORT_MAX] = {
 	{ /* PRI TDM */
 		{ {0,   4, 0xFFFF} }, /* RX_0 */
-		{ {0xFFFF} }, /* RX_1 */
-		{ {0xFFFF} }, /* RX_2 */
-		{ {0xFFFF} }, /* RX_3 */
+		{ {8,  12, 0xFFFF} }, /* RX_1 */
+		{ {16, 20, 0xFFFF} }, /* RX_2 */
+		{ {24, 28, 0xFFFF} }, /* RX_3 */
 		{ {0xFFFF} }, /* RX_4 */
 		{ {0xFFFF} }, /* RX_5 */
 		{ {0xFFFF} }, /* RX_6 */
 		{ {0xFFFF} }, /* RX_7 */
 	},
 	{
-		{ {0,   4, 0xFFFF} }, /* TX_0 */
-		{ {0xFFFF} }, /* TX_1 */
-		{ {0xFFFF} }, /* TX_2 */
-		{ {0xFFFF} }, /* TX_3 */
+		{ {0,   4,  8, 12, 0xFFFF} }, /* TX_0 */
+		{ {8,  12, 0xFFFF} }, /* TX_1 */
+		{ {16, 20, 0xFFFF} }, /* TX_2 */
+		{ {24, 28, 0xFFFF} }, /* TX_3 */
 		{ {0xFFFF} }, /* TX_4 */
 		{ {0xFFFF} }, /* TX_5 */
 		{ {0xFFFF} }, /* TX_6 */
@@ -4880,10 +4873,6 @@ static int lahaina_tdm_snd_hw_params(struct snd_pcm_substream *substream,
 		return -EINVAL;
 	}
 
-	/* redwood: the aw88261 amps run a 2-slot, 32-bit TDM frame */
-	if (slots == TDM_MAX_SLOTS)
-		slots = 2;
-
 	/* RX or TX */
 	path_dir = cpu_dai->id % MAX_PATH;
 
@@ -6269,14 +6258,14 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 	},
 	{
 		.capture_only = 1,/* hw:x,32 */
-		.name = "PRI_TDM_TX_0_HOSTLESS",
-		.stream_name = "PRI_TDM_TX_0_HOSTLESS Capture",
+		.name = "Tertiary MI2S TX_Hostless",
+		.stream_name = "Tertiary MI2S_TX Hostless Capture",
 		.dynamic = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
-		SND_SOC_DAILINK_REG(pri_tdm_tx_0_hostless),
+		SND_SOC_DAILINK_REG(tert_mi2s_tx_hostless),
 	},
 };
 
@@ -8327,11 +8316,30 @@ static void qcom_check_hostless(void *data, struct snd_pcm_substream *substream,
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM4 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM5 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM6 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM7) {
+		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM7 ||
+		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM8) {
 		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
 		*no_buffer = true;
+		return;
 	}
-	else if (!strcmp(rtd->dai_link->stream_name, "Secondary MI2S_TX Hostless Capture")) {
+
+	if (rtd->dai_link->platforms && rtd->dai_link->num_platforms > 0) {
+		unsigned int i;
+
+		for (i = 0; i < rtd->dai_link->num_platforms; i++) {
+			if (rtd->dai_link->platforms[i].name &&
+			    !strcmp(rtd->dai_link->platforms[i].name, "msm-pcm-hostless")) {
+				pr_debug("%s Enable hostless/no_buffer for stream %s\n",
+					 __func__, rtd->dai_link->stream_name);
+				*no_buffer = true;
+				return;
+			}
+		}
+	}
+
+	if (rtd->dai_link->stream_name &&
+	    (strstr(rtd->dai_link->stream_name, "Hostless") ||
+	     strstr(rtd->dai_link->stream_name, "HOSTLESS"))) {
 		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
 		*no_buffer = true;
 	}

@@ -1069,6 +1069,9 @@ static bool afe_token_is_valid(uint32_t token)
 	return true;
 }
 
+#define AFE_APR_TIMEOUT_RESTART_THRESH 5
+static atomic_t afe_apr_timeout_cnt = ATOMIC_INIT(0);
+
 static int32_t afe_callback(struct apr_client_data *data, void *priv)
 {
 	uint16_t i = 0;
@@ -1078,6 +1081,7 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 		return -EINVAL;
 	}
 	if (data->opcode == RESET_EVENTS) {
+		atomic_set(&afe_apr_timeout_cnt, 0);
 		pr_debug("%s: reset event = %d %d apr[%pK]\n",
 			__func__,
 			data->reset_event, data->reset_proc, this_afe.apr);
@@ -1635,14 +1639,23 @@ static int afe_apr_send_pkt(void *data, wait_queue_head_t *wait)
 			if (!ret) {
 				pr_err_ratelimited("%s: request timedout\n",
 					__func__);
+				if (atomic_inc_return(&afe_apr_timeout_cnt) >=
+				    AFE_APR_TIMEOUT_RESTART_THRESH) {
+					pr_err("%s: %d consecutive APR timeouts, triggering ADSP restart\n",
+					       __func__, AFE_APR_TIMEOUT_RESTART_THRESH);
+					atomic_set(&afe_apr_timeout_cnt, 0);
+					apr_schedule_adsp_restart();
+				}
 				ret = -ETIMEDOUT;
 			} else if (atomic_read(&this_afe.status) > 0) {
+				atomic_set(&afe_apr_timeout_cnt, 0);
 				pr_err("%s: DSP returned error[%s]\n", __func__,
 					adsp_err_get_err_str(atomic_read(
 					&this_afe.status)));
 				ret = adsp_err_get_lnx_err_code(
 						atomic_read(&this_afe.status));
 			} else {
+				atomic_set(&afe_apr_timeout_cnt, 0);
 				ret = 0;
 			}
 		} else {
@@ -1676,14 +1689,23 @@ static int afe_apr_send_clk_pkt(void *data, wait_queue_head_t *wait)
 					msecs_to_jiffies(2 * TIMEOUT_MS));
 			if (!ret) {
 				pr_err("%s: timeout\n", __func__);
+				if (atomic_inc_return(&afe_apr_timeout_cnt) >=
+				    AFE_APR_TIMEOUT_RESTART_THRESH) {
+					pr_err("%s: %d consecutive APR timeouts, triggering ADSP restart\n",
+					       __func__, AFE_APR_TIMEOUT_RESTART_THRESH);
+					atomic_set(&afe_apr_timeout_cnt, 0);
+					apr_schedule_adsp_restart();
+				}
 				ret = -ETIMEDOUT;
 			} else if (atomic_read(&this_afe.clk_status) > 0) {
+				atomic_set(&afe_apr_timeout_cnt, 0);
 				pr_err("%s: DSP returned error[%s]\n", __func__,
 					adsp_err_get_err_str(atomic_read(
 					&this_afe.clk_status)));
 				ret = adsp_err_get_lnx_err_code(
 						atomic_read(&this_afe.clk_status));
 			} else {
+				atomic_set(&afe_apr_timeout_cnt, 0);
 				ret = 0;
 			}
 		} else {
