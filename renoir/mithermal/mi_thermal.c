@@ -10,25 +10,29 @@
  * cpu_limits becomes a cpufreq QoS maximum on the CPU's policy.
  */
 
+#include <drm/drm_panel.h>
 #include <linux/atomic.h>
 #include <linux/cpufreq.h>
 #include <linux/device.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
 #include <linux/pm_qos.h>
 #include <linux/power_supply.h>
 #include <linux/slab.h>
+#include <linux/soc/qcom/panel_event_notifier.h>
 #include <linux/thermal.h>
 #include <linux/workqueue.h>
 
 static char *board_sensor = "VIRTUAL-SENSOR";
 module_param(board_sensor, charp, 0444);
+static const char *dt_board_sensor;
 
 static struct thermal_cooling_device *cdev;
 static struct device *msg_dev;
 
-#define INT_NODE(name)								\
-static atomic_t name##_val = ATOMIC_INIT(0);					\
+#define INT_NODE_INIT(name, init_val)						\
+static atomic_t name##_val = ATOMIC_INIT(init_val);				\
 static ssize_t name##_show(struct device *d, struct device_attribute *a,	\
 			   char *buf)						\
 {										\
@@ -45,6 +49,8 @@ static ssize_t name##_store(struct device *d, struct device_attribute *a,	\
 	return len;								\
 }										\
 static DEVICE_ATTR(name, 0664, name##_show, name##_store)
+
+#define INT_NODE(name) INT_NODE_INIT(name, 0)
 
 #define STR_NODE(name, mode)							\
 static char name##_buf[128];							\
@@ -69,10 +75,10 @@ static ssize_t name##_store(struct device *d, struct device_attribute *a,	\
 }										\
 static DEVICE_ATTR(name, mode, name##_show, name##_store)
 
-INT_NODE(sconfig);
+INT_NODE_INIT(sconfig, -1);
 INT_NODE(balance_mode);
 INT_NODE(temp_state);
-INT_NODE(charger_temp);
+INT_NODE_INIT(charger_temp, -1);
 INT_NODE(modem_limit);
 INT_NODE(market_download_limit);
 INT_NODE(flash_state);
@@ -82,25 +88,29 @@ STR_NODE(boost, 0644);
 STR_NODE(board_sensor_temp, 0664);
 STR_NODE(board_sensor_second_temp, 0664);
 
+/*
+ * Stock mi_thermald opens some read-only nodes O_RDWR, so expose 0664 with a
+ * NULL store (write returns -EIO, O_RDWR open succeeds).
+ */
 static ssize_t board_sensor_show(struct device *d, struct device_attribute *a, char *buf)
 {
-	return sysfs_emit(buf, "%s", board_sensor);
+	return sysfs_emit(buf, "%s", dt_board_sensor ? dt_board_sensor : board_sensor);
 }
-static DEVICE_ATTR(board_sensor, 0444, board_sensor_show, NULL);
+static DEVICE_ATTR(board_sensor, 0664, board_sensor_show, NULL);
 
-/* nothing on 6.12 says when the panel turns off; report it on */
+static atomic_t screen_state = ATOMIC_INIT(1);
 static ssize_t screen_state_show(struct device *d, struct device_attribute *a, char *buf)
 {
-	return sysfs_emit(buf, "1\n");
+	return sysfs_emit(buf, "%d\n", atomic_read(&screen_state));
 }
-static DEVICE_ATTR(screen_state, 0444, screen_state_show, NULL);
+static DEVICE_ATTR(screen_state, 0664, screen_state_show, NULL);
 
 static atomic_t usb_online = ATOMIC_INIT(0);
 static ssize_t usb_online_show(struct device *d, struct device_attribute *a, char *buf)
 {
 	return sysfs_emit(buf, "%d\n", atomic_read(&usb_online));
 }
-static DEVICE_ATTR(usb_online, 0444, usb_online_show, NULL);
+static DEVICE_ATTR(usb_online, 0664, usb_online_show, NULL);
 
 /*
  * mi_thermald caps the big cores hard as soon as its virtual skin sensor
@@ -195,7 +205,7 @@ ATTRIBUTE_GROUPS(msg);
  * so the budget never drops below a floor that still charges well unless the
  * battery or the skin is too hot.
  */
-static bool smart_charge = true;
+static bool smart_charge;
 module_param(smart_charge, bool, 0644);
 MODULE_PARM_DESC(smart_charge, "Pick the charging thermal level from the skin temperature trend");
 
@@ -287,7 +297,7 @@ static void sc_set_level(int level)
 	unsigned long cur;
 
 	mutex_lock(&sc_cdev->lock);
-	level = clamp_t(int, level, 0, (int)sc_cdev->max_state - 1);
+	level = clamp_t(int, level, 0, (int)sc_cdev->max_state);
 	/* Write again when mi_thermald changed it in between */
 	if (sc_cdev->ops->get_cur_state(sc_cdev, &cur) || cur != level)
 		sc_cdev->ops->set_cur_state(sc_cdev, level);
@@ -406,18 +416,117 @@ out:
 			   msecs_to_jiffies(SC_PERIOD_MS));
 }
 
+static void *panel_cookie;
+static int panel_retries = 30;
+static void panel_check_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(panel_check_work, panel_check_fn);
+
+static void panel_event_cb(enum panel_event_notifier_tag tag,
+			   struct panel_event_notification *notification,
+			   void *pvt_data)
+{
+	int state;
+
+	if (!notification || notification->notif_data.early_trigger)
+		return;
+	if (tag != PANEL_EVENT_NOTIFICATION_PRIMARY)
+		return;
+
+	switch (notification->notif_type) {
+	case DRM_PANEL_EVENT_UNBLANK:
+		state = 1;
+		break;
+	case DRM_PANEL_EVENT_BLANK:
+	case DRM_PANEL_EVENT_BLANK_LP:
+		state = 0;
+		break;
+	default:
+		return;
+	}
+
+	if (atomic_xchg(&screen_state, state) != state && msg_dev)
+		sysfs_notify(&msg_dev->kobj, NULL, "screen_state");
+}
+
+static struct drm_panel *find_active_panel(void)
+{
+	struct device_node *np;
+	struct drm_panel *panel;
+
+	for_each_node_with_property(np, "qcom,mdss-dsi-panel-name") {
+		panel = of_drm_find_panel(np);
+		if (!IS_ERR(panel)) {
+			of_node_put(np);
+			return panel;
+		}
+	}
+	return NULL;
+}
+
+static void panel_check_fn(struct work_struct *work)
+{
+	struct drm_panel *panel;
+	enum panel_event_notifier_client client;
+	void *cookie = ERR_PTR(-ENODEV);
+
+	if (panel_cookie)
+		return;
+
+	panel = find_active_panel();
+	if (!panel) {
+		if (panel_retries-- > 0)
+			queue_delayed_work(system_power_efficient_wq,
+					   &panel_check_work,
+					   msecs_to_jiffies(2000));
+		else
+			pr_warn("mi_thermal: no active drm panel found for screen_state\n");
+		return;
+	}
+
+	for (client = PANEL_EVENT_NOTIFIER_CLIENT_SECONDARY_TOUCH;
+	     client < PANEL_EVENT_NOTIFIER_CLIENT_MAX; client++) {
+		cookie = panel_event_notifier_register(PANEL_EVENT_NOTIFICATION_PRIMARY,
+						       client, panel,
+						       panel_event_cb, NULL);
+		if (!IS_ERR(cookie)) {
+			panel_cookie = cookie;
+			pr_info("mi_thermal: screen_state registered on panel client %d\n",
+				client);
+			return;
+		}
+		if (PTR_ERR(cookie) != -EEXIST)
+			break;
+	}
+	pr_warn("mi_thermal: panel_event_notifier_register failed: %ld\n",
+		PTR_ERR(cookie));
+}
+
+static struct work_struct usb_work;
+static struct power_supply *usb_psy;
+
+static void usb_work_fn(struct work_struct *work)
+{
+	union power_supply_propval val = { 0 };
+
+	if (!usb_psy) {
+		usb_psy = power_supply_get_by_name("usb");
+		if (!usb_psy)
+			return;
+	}
+	if (power_supply_get_property(usb_psy, POWER_SUPPLY_PROP_ONLINE, &val))
+		return;
+	if (atomic_xchg(&usb_online, val.intval) != val.intval && msg_dev)
+		sysfs_notify(&msg_dev->kobj, NULL, "usb_online");
+	if (val.intval && READ_ONCE(smart_charge))
+		queue_delayed_work(system_power_efficient_wq, &sc_work, 0);
+}
+
 static int usb_changed(struct notifier_block *nb, unsigned long event, void *data)
 {
 	struct power_supply *psy = data;
-	union power_supply_propval val;
 
-	if (strcmp(psy->desc->name, "usb") ||
-	    power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &val))
-		return NOTIFY_OK;
-	if (atomic_xchg(&usb_online, val.intval) != val.intval && msg_dev)
-		sysfs_notify(&msg_dev->kobj, NULL, "usb_online");
-	if (val.intval)
-		queue_delayed_work(system_power_efficient_wq, &sc_work, 0);
+	if (psy && psy->desc && !strcmp(psy->desc->name, "usb"))
+		schedule_work(&usb_work);
 	return NOTIFY_OK;
 }
 static struct notifier_block usb_nb = { .notifier_call = usb_changed };
@@ -445,8 +554,14 @@ static const struct thermal_cooling_device_ops dummy_ops = {
 
 static int __init mi_thermal_init(void)
 {
-	struct power_supply *usb;
+	struct device_node *np;
 	int ret;
+
+	np = of_find_node_by_name(NULL, "thermal-message");
+	if (np) {
+		of_property_read_string(np, "board-sensor", &dt_board_sensor);
+		of_node_put(np);
+	}
 
 	cdev = thermal_cooling_device_register("mi_thermal_message", NULL, &dummy_ops);
 	if (IS_ERR(cdev))
@@ -459,14 +574,13 @@ static int __init mi_thermal_init(void)
 		thermal_cooling_device_unregister(cdev);
 		return ret;
 	}
+	INIT_WORK(&usb_work, usb_work_fn);
 	ret = power_supply_reg_notifier(&usb_nb);
 	if (ret)
 		pr_warn("mi_thermal: no usb_online updates: %d\n", ret);
-	usb = power_supply_get_by_name("usb");
-	if (usb) {
-		usb_changed(&usb_nb, 0, usb);
-		power_supply_put(usb);
-	}
+	schedule_work(&usb_work);
+	queue_delayed_work(system_power_efficient_wq, &panel_check_work,
+			   msecs_to_jiffies(2000));
 	return 0;
 }
 
@@ -474,7 +588,15 @@ static void __exit mi_thermal_exit(void)
 {
 	int cpu;
 
+	cancel_delayed_work_sync(&panel_check_work);
+	if (panel_cookie) {
+		panel_event_notifier_unregister(panel_cookie);
+		panel_cookie = NULL;
+	}
 	power_supply_unreg_notifier(&usb_nb);
+	cancel_work_sync(&usb_work);
+	if (usb_psy)
+		power_supply_put(usb_psy);
 	cancel_delayed_work_sync(&sc_work);
 	sc_release();
 	if (sc_cdev)
