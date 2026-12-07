@@ -35,6 +35,7 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/sysfs.h>
+#include <linux/thermal.h>
 #include <linux/uaccess.h>
 #include <linux/uidgid.h>
 #include <linux/wait.h>
@@ -238,6 +239,7 @@ struct k618_panel_cfg {
 	s32 bl_nolp_index;
 
 	bool dimming_blocked;
+	u32 applied_doze;
 	u32 last_bl;
 	u32 last_no_zero_bl;
 	u32 cur_fps;
@@ -276,6 +278,8 @@ struct k618_mi {
 	struct device *ddev[MI_DISP_MAX]; /* /sys/class/mi_display/disp-DSI-<n> */
 	struct dsi_display *disp[MI_DISP_MAX];
 	struct backlight_device *bl_dev[MI_DISP_MAX];
+	struct thermal_cooling_device *bl_cdev;
+	u32 thermal_bl_state;
 	struct list_head client_list;
 	spinlock_t client_lock;
 	spinlock_t stats_lock;
@@ -284,6 +288,7 @@ struct k618_mi {
 	struct k618_panel_cfg cfg[MI_DISP_MAX];
 	struct k618_disp_stats stats[MI_DISP_MAX];
 	u32 brightness_clone[MI_DISP_MAX];
+	u32 real_brightness_clone[MI_DISP_MAX];
 	bool clone_written[MI_DISP_MAX];
 	u32 doze_brightness[MI_DISP_MAX];
 	int feature_val[MI_DISP_MAX][DISP_FEATURE_MAX];
@@ -600,14 +605,20 @@ static int k618_set_doze_locked(struct dsi_panel *p, int id, u32 val)
 	if (val == DOZE_BRIGHTNESS_HBM || val == DOZE_BRIGHTNESS_LBM) {
 		if (p->power_mode == SDE_MODE_DPMS_LP1 ||
 		    p->power_mode == SDE_MODE_DPMS_LP2) {
-			enum dsi_cmd_set_type cmd = (val == DOZE_BRIGHTNESS_HBM) ?
-				DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_LBM;
-			rc = dsi_panel_tx_cmd_set(p, cmd, false);
+			cancel_delayed_work(&g_mi->dimming_work[id]);
+			if (cfg->applied_doze != val) {
+				enum dsi_cmd_set_type cmd = (val == DOZE_BRIGHTNESS_HBM) ?
+					DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_LBM;
+				rc = dsi_panel_tx_cmd_set(p, cmd, false);
+				if (!rc)
+					cfg->applied_doze = val;
+			}
 			cfg->dimming_blocked = true;
 		}
 	} else if (val == DOZE_TO_NORMAL) {
-		if (p->power_mode == SDE_MODE_DPMS_LP1 ||
-		    p->power_mode == SDE_MODE_DPMS_LP2) {
+		if ((p->power_mode == SDE_MODE_DPMS_LP1 ||
+		     p->power_mode == SDE_MODE_DPMS_LP2) &&
+		    cfg->applied_doze != DOZE_TO_NORMAL) {
 			if (cfg->bl_nolp_enable && cfg->bl_nolp_index >= 0) {
 				u32 bl = cfg->last_no_zero_bl ?
 					cfg->last_no_zero_bl : cfg->last_bl;
@@ -616,6 +627,8 @@ static int k618_set_doze_locked(struct dsi_panel *p, int id, u32 val)
 							  cfg->bl_nolp_index, bl);
 			}
 			rc = dsi_panel_tx_cmd_set(p, DSI_CMD_SET_NOLP, false);
+			if (!rc)
+				cfg->applied_doze = DOZE_TO_NORMAL;
 		}
 		cfg->dimming_blocked = false;
 	}
@@ -687,7 +700,9 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 
 	switch (feature_id) {
 	case DISP_FEATURE_DIMMING:
-		if (ic_dimming && !cfg->dimming_blocked) {
+		if (ic_dimming && !cfg->dimming_blocked &&
+		    p->power_mode != SDE_MODE_DPMS_LP1 &&
+		    p->power_mode != SDE_MODE_DPMS_LP2) {
 			rc = dsi_panel_tx_cmd_set(p,
 				val ? DSI_CMD_SET_MI_DIMMINGON : DSI_CMD_SET_MI_DIMMINGOFF,
 				false);
@@ -773,6 +788,26 @@ static void k618_clone_fallback(int disp_id, u32 clone)
 	backlight_device_set_brightness(bd, level);
 }
 
+static void k618_apply_clone(int disp_id, u32 clone)
+{
+	u32 max_clone, cap;
+
+	if (!g_mi || !disp_ok(disp_id))
+		return;
+	max_clone = k618_max_clone(disp_id);
+	if (max_clone)
+		clone = min(clone, max_clone);
+	if (disp_id == MI_DISP_PRIMARY && g_mi->thermal_bl_state > 0 && max_clone) {
+		cap = (g_mi->thermal_bl_state < max_clone) ?
+			(max_clone - g_mi->thermal_bl_state) : 0;
+		if (clone > cap)
+			clone = cap;
+	}
+	g_mi->brightness_clone[disp_id] = clone;
+	k618_notify_u32(disp_id, MI_DISP_EVENT_BRIGHTNESS_CLONE, clone);
+	k618_clone_fallback(disp_id, clone);
+}
+
 static void k618_set_clone(int disp_id, u32 clone)
 {
 	u32 max_clone;
@@ -782,11 +817,64 @@ static void k618_set_clone(int disp_id, u32 clone)
 	max_clone = k618_max_clone(disp_id);
 	if (max_clone)
 		clone = min(clone, max_clone);
-	g_mi->brightness_clone[disp_id] = clone;
+	g_mi->real_brightness_clone[disp_id] = clone;
 	g_mi->clone_written[disp_id] = true;
-	k618_notify_u32(disp_id, MI_DISP_EVENT_BRIGHTNESS_CLONE, clone);
-	k618_clone_fallback(disp_id, clone);
+	k618_apply_clone(disp_id, clone);
 }
+
+/* ---- Thermal cooling device "brightness0-clone" for mi_thermald ---- */
+
+static int k618_bl_cdev_get_max_state(struct thermal_cooling_device *cdev,
+				      unsigned long *state)
+{
+	*state = k618_max_clone(MI_DISP_PRIMARY);
+	return 0;
+}
+
+static int k618_bl_cdev_get_cur_state(struct thermal_cooling_device *cdev,
+				      unsigned long *state)
+{
+	struct k618_mi *mi = cdev->devdata;
+
+	*state = mi ? mi->thermal_bl_state : 0;
+	return 0;
+}
+
+static int k618_bl_cdev_set_cur_state(struct thermal_cooling_device *cdev,
+				      unsigned long state)
+{
+	struct k618_mi *mi = cdev->devdata;
+	u32 max_clone;
+
+	if (!mi)
+		return -ENODEV;
+
+	max_clone = k618_max_clone(MI_DISP_PRIMARY);
+	if (state > max_clone)
+		return -EINVAL;
+
+	if (state == mi->thermal_bl_state)
+		return 0;
+
+	mi->thermal_bl_state = (u32)state;
+	sysfs_notify(&cdev->device.kobj, NULL, "cur_state");
+
+	/* state == 1 (cap == max_clone - 1 == 2046) disables HBM for mi_thermald */
+	if (state > 0 && mi->feature_val[MI_DISP_PRIMARY][DISP_FEATURE_HBM])
+		k618_set_feature(MI_DISP_PRIMARY, DISP_FEATURE_HBM, 0);
+
+	if (mi->clone_written[MI_DISP_PRIMARY])
+		k618_apply_clone(MI_DISP_PRIMARY,
+				 mi->real_brightness_clone[MI_DISP_PRIMARY]);
+
+	return 0;
+}
+
+static const struct thermal_cooling_device_ops k618_bl_cdev_ops = {
+	.get_max_state = k618_bl_cdev_get_max_state,
+	.get_cur_state = k618_bl_cdev_get_cur_state,
+	.set_cur_state = k618_bl_cdev_set_cur_state,
+};
 
 /* ---- Panel-on dimming workqueue ---- */
 
@@ -812,8 +900,10 @@ void k618_mi_disp_set_bl_dev(int disp_id, struct backlight_device *bd)
 	if (!g_mi || !disp_ok(disp_id))
 		return;
 	g_mi->bl_dev[disp_id] = bd;
-	if (bd && !g_mi->clone_written[disp_id])
+	if (bd && !g_mi->clone_written[disp_id]) {
 		g_mi->brightness_clone[disp_id] = bd->props.brightness;
+		g_mi->real_brightness_clone[disp_id] = bd->props.brightness;
+	}
 }
 
 void k618_mi_disp_attach(struct dsi_display *d)
@@ -844,6 +934,7 @@ void k618_mi_disp_panel_on(struct dsi_panel *panel)
 	mi->disp[id] = d;
 	k618_parse_panel(id, panel);
 	mi->cfg[id].dimming_blocked = false;
+	mi->cfg[id].applied_doze = DOZE_TO_NORMAL;
 	mi->doze_brightness[id] = DOZE_TO_NORMAL;
 
 	k618_stats_active(id, true);
@@ -868,6 +959,7 @@ void k618_mi_disp_panel_off(struct dsi_panel *panel)
 	/* Non-blocking cancel because caller holds panel_lock */
 	cancel_delayed_work(&mi->dimming_work[id]);
 	mi->cfg[id].dimming_blocked = false;
+	mi->cfg[id].applied_doze = DOZE_TO_NORMAL;
 	mi->doze_brightness[id] = DOZE_TO_NORMAL;
 	mi->feature_val[id][DISP_FEATURE_HBM] = 0;
 
@@ -948,12 +1040,16 @@ void k618_mi_disp_post_lp(struct dsi_panel *panel, int power_mode, int rc)
 		return;
 	id = k618_panel_id_of(panel);
 	k618_parse_panel(id, panel);
+	cancel_delayed_work(&g_mi->dimming_work[id]);
 	k618_notify_u32(id, MI_DISP_EVENT_POWER, (u32)power_mode);
 	doze = g_mi->doze_brightness[id];
 	if (doze_cmd && (doze == DOZE_BRIGHTNESS_HBM || doze == DOZE_BRIGHTNESS_LBM)) {
-		enum dsi_cmd_set_type cmd = (doze == DOZE_BRIGHTNESS_HBM) ?
-			DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_LBM;
-		dsi_panel_tx_cmd_set(panel, cmd, false);
+		if (g_mi->cfg[id].applied_doze != doze) {
+			enum dsi_cmd_set_type cmd = (doze == DOZE_BRIGHTNESS_HBM) ?
+				DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_LBM;
+			if (!dsi_panel_tx_cmd_set(panel, cmd, false))
+				g_mi->cfg[id].applied_doze = doze;
+		}
 		g_mi->cfg[id].dimming_blocked = true;
 	}
 }
@@ -987,12 +1083,16 @@ void k618_mi_disp_post_nolp(struct dsi_panel *panel, int rc)
 		return;
 	id = k618_panel_id_of(panel);
 	g_mi->cfg[id].dimming_blocked = false;
+	g_mi->cfg[id].applied_doze = DOZE_TO_NORMAL;
 	if (g_mi->doze_brightness[id] != DOZE_TO_NORMAL) {
 		g_mi->doze_brightness[id] = DOZE_TO_NORMAL;
 		g_mi->feature_val[id][DISP_FEATURE_DOZE_BRIGHTNESS] = DOZE_TO_NORMAL;
 		k618_notify_u32(id, MI_DISP_EVENT_DOZE, DOZE_TO_NORMAL);
 	}
 	k618_notify_u32(id, MI_DISP_EVENT_POWER, SDE_MODE_DPMS_ON);
+	if (ic_dimming)
+		mod_delayed_work(system_wq, &g_mi->dimming_work[id],
+				 msecs_to_jiffies(g_mi->cfg[id].dimming_delay_ms));
 }
 
 /* ---- Char device /dev/mi_display/disp_feature ---- */
@@ -1566,6 +1666,14 @@ int k618_mi_disp_init(void)
 		mi->ddev[MI_DISP_PRIMARY] = NULL;
 	}
 
+	mi->bl_cdev = thermal_cooling_device_register("brightness0-clone", mi,
+						      &k618_bl_cdev_ops);
+	if (IS_ERR(mi->bl_cdev)) {
+		pr_err("brightness0-clone cdev failed (%ld)\n",
+		       PTR_ERR(mi->bl_cdev));
+		mi->bl_cdev = NULL;
+	}
+
 	pr_info("ready: /dev/mi_display/disp_feature (v%#06x), /sys/class/mi_display/disp-DSI-0\n",
 		MI_DISP_FEATURE_VERSION);
 	return 0;
@@ -1589,6 +1697,8 @@ void k618_mi_disp_exit(void)
 	if (!mi)
 		return;
 	g_mi = NULL;
+	if (mi->bl_cdev)
+		thermal_cooling_device_unregister(mi->bl_cdev);
 	for (id = 0; id < MI_DISP_MAX; id++) {
 		cancel_delayed_work_sync(&mi->dimming_work[id]);
 		if (mi->ddev[id])

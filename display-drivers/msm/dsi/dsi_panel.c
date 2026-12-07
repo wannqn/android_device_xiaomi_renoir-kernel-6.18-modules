@@ -7537,6 +7537,7 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = true;
+	panel->power_mode = SDE_MODE_DPMS_ON;
 	k618_mi_disp_panel_on(panel);
 
 error:

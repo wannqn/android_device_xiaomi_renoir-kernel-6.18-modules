@@ -149,6 +149,16 @@ void dsi_convert_to_drm_mode(const struct dsi_display_mode *dsi_mode,
 	if (dsi_mode->timing.v_sync_polarity)
 		drm_mode->flags |= DRM_MODE_FLAG_PVSYNC;
 
+	/*
+	 * Legacy QCOM 5.4 DRM mode flags required by Lahaina/Shima SDM
+	 * (HWDeviceDRM::PopulateDisplayAttributes/PopulateHWPanelInfo) to
+	 * mark command-mode configs as smart_panel and enable Doze/AOD.
+	 */
+	if (dsi_mode->panel_mode_caps & DSI_OP_VIDEO_MODE)
+		drm_mode->flags |= (1U << 29);
+	if (dsi_mode->panel_mode_caps & DSI_OP_CMD_MODE)
+		drm_mode->flags |= (1U << 30);
+
 	/* set mode name */
 	snprintf(drm_mode->name, DRM_DISPLAY_MODE_LEN, "%dx%dx%d%s",
 			drm_mode->hdisplay, drm_mode->vdisplay,
