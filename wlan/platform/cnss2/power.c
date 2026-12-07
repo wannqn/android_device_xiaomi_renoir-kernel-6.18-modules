@@ -1860,7 +1860,7 @@ static int cnss_mbox_init(struct cnss_plat_data *plat_priv)
  */
 static void cnss_mbox_deinit(struct cnss_plat_data *plat_priv)
 {
-	if (!plat_priv->mbox_chan) {
+	if (plat_priv->mbox_chan) {
 		mbox_free_channel(plat_priv->mbox_chan);
 		plat_priv->mbox_chan = NULL;
 	}
@@ -2106,7 +2106,7 @@ int cnss_aop_pdc_reconfig(struct cnss_plat_data *plat_priv)
 	cnss_pr_dbg("PDC init table length: %d\n",
 		    plat_priv->pdc_init_table_len);
 
-	cnss_aop_pdc_disable_cx(plat_priv);
+	ret = cnss_aop_pdc_disable_cx(plat_priv);
 	if (ret < 0) {
 		cnss_pr_err("Failed to disable PDC control of CX, err = %d\n",
 			    ret);
