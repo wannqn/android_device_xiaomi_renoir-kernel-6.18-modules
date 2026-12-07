@@ -887,6 +887,7 @@ static int32_t cam_ope_process_request_timer(void *priv, void *data)
 	memset(&ctx_data->clk_info.axi_path[0], 0,
 		CAM_OPE_MAX_PER_PATH_VOTES *
 		sizeof(struct cam_axi_per_path_bw_vote));
+	ctx_data->clk_info.num_paths = 0;
 	ctx_data->clk_info.curr_fc = 0;
 	ctx_data->clk_info.base_clk = 0;
 
@@ -3024,6 +3025,11 @@ static int cam_ope_mgr_remove_bw(struct cam_ope_hw_mgr *hw_mgr, int ctx_id)
 		hw_mgr_clk_info->axi_path[path_index].ddr_ib_bw -=
 			ctx_data->clk_info.axi_path[i].ddr_ib_bw;
 	}
+
+	memset(&ctx_data->clk_info.axi_path[0], 0,
+		CAM_OPE_MAX_PER_PATH_VOTES *
+		sizeof(struct cam_axi_per_path_bw_vote));
+	ctx_data->clk_info.num_paths = 0;
 
 	rc = cam_ope_update_cpas_vote(hw_mgr, ctx_data);
 
