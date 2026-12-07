@@ -11,7 +11,7 @@ static int xiaomi_touch_dev_open(struct inode *inode, struct file *file)
 	int i = MINOR(inode->i_rdev);
 	struct xiaomi_touch_pdata *touch_pdata;
 
-	pr_info("%s\n", __func__);
+	pr_debug("%s\n", __func__);
 	dev = xiaomi_touch_dev_get(i);
 	if (!dev) {
 		pr_err("%s cant get dev\n", __func__);
@@ -67,7 +67,7 @@ static long xiaomi_touch_dev_ioctl(struct file *file, unsigned int cmd,
 		return -ENOMEM;
 	}
 
-	pr_info("%s cmd:%d, touchId:%d, mode:%d, value:%d\n", __func__, user_cmd, buf[0], buf[1], buf[2]);
+	pr_debug("%s cmd:%d, touchId:%d, mode:%d, value:%d\n", __func__, user_cmd, buf[0], buf[1], buf[2]);
 
 	switch (user_cmd) {
 	case SET_CUR_VALUE:
@@ -228,7 +228,7 @@ int xiaomitouch_register_modedata(int touchId, struct xiaomi_touch_interface *da
 		ret = -ENOMEM;
 
 	touch_data = touch_pdata->touch_data[touchId];
-	pr_info("%s\n", __func__);
+	pr_debug("%s\n", __func__);
 
 	mutex_lock(&xiaomi_touch_dev.mutex);
 

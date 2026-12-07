@@ -2398,10 +2398,10 @@ static int fts_set_cur_value(int mode, int value)
 			"Error, fts_data is NULL or the parameter is incorrect");
 		return -1;
 	}
-	FTS_INFO("touch mode:%d, value:%d", mode, value);
+	FTS_DEBUG("touch mode:%d, value:%d", mode, value);
 
 	if (mode >= Touch_Mode_NUM) {
-		FTS_ERROR("mode is error:%d", mode);
+		FTS_DEBUG("unsupported touch mode:%d, value:%d", mode, value);
 		return -EINVAL;
 	}
 	if (mode == Touch_Doubletap_Mode && value >= 0) {
@@ -2424,7 +2424,7 @@ static int fts_set_cur_value(int mode, int value)
 	}
 
 	if (mode > Touch_Panel_Orientation) {
-		FTS_ERROR("game mode:%d don't support", mode);
+		FTS_DEBUG("unsupported touch mode:%d", mode);
 		return -EINVAL;
 	}
 
@@ -2451,7 +2451,8 @@ static int fts_reset_mode(int mode)
 	} else if (mode < Touch_Report_Rate) {
 		fts_restore_mode_value(mode, GET_DEF_VALUE);
 	} else {
-		FTS_ERROR("mode:%d don't support", mode);
+		FTS_DEBUG("unsupported reset mode:%d", mode);
+		return 0;
 	}
 
 	FTS_INFO("mode:%d reset", mode);
@@ -2467,10 +2468,10 @@ static int fts_get_mode_value(int mode, int value_type)
 
 	if (mode < Touch_Mode_NUM && mode >= 0) {
 		value = xiaomi_touch_interfaces.touch_mode[mode][value_type];
-		FTS_INFO("mode:%d, value_type:%d, value:%d", mode, value_type,
+		FTS_DEBUG("mode:%d, value_type:%d, value:%d", mode, value_type,
 			 value);
 	} else
-		FTS_ERROR("mode:%d don't support", mode);
+		FTS_DEBUG("unsupported mode:%d", mode);
 
 	return value;
 }
@@ -2487,9 +2488,9 @@ static int fts_get_mode_all(int mode, int *value)
 		value[3] =
 			xiaomi_touch_interfaces.touch_mode[mode][GET_MAX_VALUE];
 	} else {
-		FTS_ERROR("mode:%d don't support", mode);
+		FTS_DEBUG("unsupported mode:%d", mode);
 	}
-	FTS_INFO("mode:%d, value:%d:%d:%d:%d", mode, value[0], value[1],
+	FTS_DEBUG("mode:%d, value:%d:%d:%d:%d", mode, value[0], value[1],
 		 value[2], value[3]);
 	return 0;
 }
