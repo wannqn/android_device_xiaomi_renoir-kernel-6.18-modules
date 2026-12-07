@@ -52,7 +52,13 @@ int __init rmnet_shs_module_init(void)
 	return register_netdevice_notifier(&rmnet_shs_dev_notifier);
 }
 
-/* Remove smart hashing capability upon call to initialize module */
+/*
+ * Keep rmnet_shs permanent: vendor netmgrd.rc runs `modprobe -r` on
+ * persist.vendor.data.shs_ko_load=0, which would unload our 6.18 ramdisk
+ * module and fail to reload the stock 5.4 .ko from /vendor/lib/modules.
+ * State teardown/re-init is already handled dynamically via netdevice notifier.
+ */
+#if 0
 void __exit rmnet_shs_module_exit(void)
 {
 	trace_rmnet_shs_high(RMNET_SHS_MODULE, RMNET_SHS_MODULE_EXIT,
@@ -64,6 +70,7 @@ void __exit rmnet_shs_module_exit(void)
 
 	pr_info("%s(): Exiting rmnet SHS module\n", __func__);
 }
+#endif
 
 static int rmnet_shs_dev_notify_cb(struct notifier_block *nb,
 				    unsigned long event, void *data)
@@ -214,4 +221,3 @@ static int rmnet_shs_dev_notify_cb(struct notifier_block *nb,
 }
 
 module_init(rmnet_shs_module_init);
-module_exit(rmnet_shs_module_exit);

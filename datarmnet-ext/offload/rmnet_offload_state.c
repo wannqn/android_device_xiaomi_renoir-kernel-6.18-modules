@@ -206,11 +206,19 @@ static int __init rmnet_offload_init(void)
 	return register_netdevice_notifier(&rmnet_offload_state_notifier_block);
 }
 
+/*
+ * Keep rmnet_offload permanent: vendor netmgrd.rc runs `modprobe -r` on
+ * persist.vendor.data.offload_ko_load=0, which would unload our 6.18 ramdisk
+ * module and fail to reload the stock 5.4 .ko from /vendor/lib/modules.
+ * State teardown/re-init is already handled dynamically via netdevice notifier.
+ */
+#if 0
 static void __exit rmnet_offload_exit(void)
 {
 	pr_info("%s(): rmnet_offload exiting\n", __func__);
 	unregister_netdevice_notifier(&rmnet_offload_state_notifier_block);
 }
+#endif
 
 /* Internal state accessor */
 struct rmnet_offload_state *rmnet_offload_state_get(void)
@@ -219,4 +227,3 @@ struct rmnet_offload_state *rmnet_offload_state_get(void)
 }
 
 module_init(rmnet_offload_init);
-module_exit(rmnet_offload_exit);
