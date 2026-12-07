@@ -12263,9 +12263,10 @@ int send_tfa_cal_in_band(void *buf, int cmd_size)
 	union afe_spkr_prot_config afe_spk_config;
 	int32_t port_id = AFE_PORT_ID_TFADSP_RX;
 
-	if (cmd_size > sizeof(afe_spk_config))
+	if (!buf || cmd_size <= 0 || cmd_size > sizeof(afe_spk_config))
 		return -EINVAL;
 
+	memset(&afe_spk_config, 0, sizeof(afe_spk_config));
 	memcpy(&afe_spk_config, buf, cmd_size);
 
 	if (afe_spk_prot_prepare(port_id, 0,
@@ -12284,9 +12285,10 @@ int send_tfa_cal_set_bypass(void *buf, int cmd_size)
 	union afe_spkr_prot_config afe_spk_config;
 	int32_t port_id = AFE_PORT_ID_TFADSP_RX;
 
-	if (cmd_size > sizeof(afe_spk_config))
+	if (!buf || cmd_size <= 0 || cmd_size > sizeof(afe_spk_config))
 		return -EINVAL;
 
+	memset(&afe_spk_config, 0, sizeof(afe_spk_config));
 	memcpy(&afe_spk_config, buf, cmd_size);
 
 	if (afe_spk_prot_prepare(port_id, 0,
@@ -12306,9 +12308,10 @@ int send_tfa_cal_set_tx_enable(void *buf, int cmd_size)
 	union afe_spkr_prot_config afe_spk_config;
 	int32_t port_id = AFE_PORT_ID_TFADSP_TX;
 
-	if (cmd_size > sizeof(afe_spk_config))
+	if (!buf || cmd_size <= 0 || cmd_size > sizeof(afe_spk_config))
 		return -EINVAL;
 
+	memset(&afe_spk_config, 0, sizeof(afe_spk_config));
 	memcpy(&afe_spk_config, buf, cmd_size);
 
 	if (afe_spk_prot_prepare(port_id, 0,

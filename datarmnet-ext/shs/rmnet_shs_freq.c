@@ -259,6 +259,7 @@ int rmnet_shs_freq_init(void)
 
 		ret = freq_qos_add_request(&policy->constraints, req,
 				FREQ_QOS_MIN, MIN_FREQ);
+		cpufreq_cpu_put(policy);
 		if (ret < 0) {
 			pr_err("%s: Failed to add freq constraint (%d)\n",
 						__func__, ret);
@@ -275,6 +276,7 @@ int rmnet_shs_freq_init(void)
 
 		ret = freq_qos_add_request(&policy->constraints, req,
 				FREQ_QOS_MIN, MIN_FREQ);
+		cpufreq_cpu_put(policy);
 		if (ret < 0) {
 			pr_err("%s: Failed to add pb freq constraint (%d)\n",
 						__func__, ret);

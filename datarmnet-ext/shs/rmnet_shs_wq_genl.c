@@ -122,13 +122,13 @@ int rmnet_shs_genl_send_int_to_userspace(struct genl_info *info, int val)
 	if (msg_head == NULL) {
 		rc = -ENOMEM;
 		rm_err("SHS_GNL: FAILED to msg_head %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 	rc = nla_put_u32(skb, RMNET_SHS_GENL_ATTR_INT, val);
 	if (rc != 0) {
 		rm_err("SHS_GNL: FAILED nla_put %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 
@@ -168,13 +168,13 @@ int rmnet_shs_genl_send_int_to_userspace_no_info(int val)
 	if (msg_head == NULL) {
 		rc = -ENOMEM;
 		rm_err("SHS_GNL: FAILED to msg_head %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 	rc = nla_put_u32(skb, RMNET_SHS_GENL_ATTR_INT, val);
 	if (rc != 0) {
 		rm_err("SHS_GNL: FAILED nla_put %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 
@@ -211,13 +211,13 @@ int rmnet_shs_genl_send_msg_to_userspace(void)
 	if (msg_head == NULL) {
 		rc = -ENOMEM;
 		rm_err("SHS_GNL: FAILED to msg_head %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 	rc = nla_put_u32(skb, RMNET_SHS_GENL_ATTR_INT, val);
 	if (rc != 0) {
 		rm_err("SHS_GNL: FAILED nla_put %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 
@@ -256,7 +256,7 @@ int rmnet_shs_genl_msg_direct_send_to_userspace(struct rmnet_shs_msg_resp *msg_p
 	if (msg_head == NULL) {
 		rc = -ENOMEM;
 		rm_err("SHS_GNL: FAILED to msg_head %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 	rc = nla_put(skb, RMNET_SHS_GENL_MSG_ATTR_RESP,
@@ -264,7 +264,7 @@ int rmnet_shs_genl_msg_direct_send_to_userspace(struct rmnet_shs_msg_resp *msg_p
 		     msg_ptr);
 	if (rc != 0) {
 		rm_err("SHS_GNL: FAILED nla_put %d\n", rc);
-		kfree(skb);
+		nlmsg_free(skb);
 		goto out;
 	}
 

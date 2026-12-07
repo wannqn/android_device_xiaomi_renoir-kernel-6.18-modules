@@ -197,7 +197,7 @@ int rmnet_shs_is_skb_stamping_reqd(struct sk_buff *skb, u8 *ret)
 			mstime = ktime_ms_delta(ktime_set(time.tv_sec, time.tv_nsec), rmnet_shs_cfg.lpm_ring);
 
 			if (hrtimer_active(&rmnet_shs_cfg.hrtimer_wake)) {
-				hrtimer_cancel(&rmnet_shs_cfg.hrtimer_wake);
+				hrtimer_try_to_cancel(&rmnet_shs_cfg.hrtimer_wake);
 				    hrtimer_start(&rmnet_shs_cfg.hrtimer_wake, ns_to_ktime(1200* NS_IN_MS), HRTIMER_MODE_REL| HRTIMER_MODE_PINNED);
 				rmnet_shs_wake = 2;
 			} else {
@@ -280,7 +280,7 @@ skip_trace_print_icmp4_rx:
 			mstime = ktime_ms_delta(ktime_set(time.tv_sec, time.tv_nsec), rmnet_shs_cfg.lpm_ring);
 
 			if (hrtimer_active(&rmnet_shs_cfg.hrtimer_wake)) {
-				hrtimer_cancel(&rmnet_shs_cfg.hrtimer_wake);
+				hrtimer_try_to_cancel(&rmnet_shs_cfg.hrtimer_wake);
 				    hrtimer_start(&rmnet_shs_cfg.hrtimer_wake, ns_to_ktime(1200* NS_IN_MS), HRTIMER_MODE_REL| HRTIMER_MODE_PINNED);
 				rmnet_shs_wake = 2;
 			} else {
@@ -1079,7 +1079,7 @@ static void rmnet_shs_core_prio_check(u8 cpu_num, u8 segmented, u32 parked_pkts)
 		rmnet_shs_cpu_node_tbl[cpu_num].prio = 1;
 		rmnet_shs_boost_cpus();
 		if (hrtimer_active(&GET_CTIMER(cpu_num)))
-			hrtimer_cancel(&GET_CTIMER(cpu_num));
+			hrtimer_try_to_cancel(&GET_CTIMER(cpu_num));
 
 		hrtimer_start(&GET_CTIMER(cpu_num),
 				ns_to_ktime(wait * NS_IN_MS),
@@ -1260,7 +1260,7 @@ static void rmnet_shs_flush_table(u8 flsh, u8 ctxt)
 		    rmnet_shs_cfg.num_pkts_parked) {
 
 			if (hrtimer_active(&rmnet_shs_cfg.hrtimer_shs))
-				hrtimer_cancel(&rmnet_shs_cfg.hrtimer_shs);
+				hrtimer_try_to_cancel(&rmnet_shs_cfg.hrtimer_shs);
 
 			hrtimer_start(&rmnet_shs_cfg.hrtimer_shs,
 				      ns_to_ktime(rmnet_shs_timeout * NS_IN_MS),
@@ -1490,17 +1490,24 @@ enum hrtimer_restart rmnet_shs_wake_ring(struct hrtimer *t)
 	return HRTIMER_NORESTART;
 }
 
-enum hrtimer_restart rmnet_shs_lpm_ring(struct hrtimer *t)
+static struct work_struct rmnet_shs_lpm_work;
+
+static void rmnet_shs_lpm_work_fn(struct work_struct *work)
 {
 	struct rmnet_shs_msg_resp boost_msg;
-	struct timespec64 time;
 
 	/* Create boost msg and deliver using direct msg channel to shsusrd */
 	rmnet_shs_create_ping_boost_msg_resp(rmnet_shs_perf_duration, &boost_msg);
 	rmnet_shs_genl_msg_direct_send_to_userspace(&boost_msg);
-	ktime_get_boottime_ts64(&time);
+}
 
-	rmnet_shs_cfg.lpm_ring =  ktime_set(time.tv_sec, time.tv_nsec);
+enum hrtimer_restart rmnet_shs_lpm_ring(struct hrtimer *t)
+{
+	struct timespec64 time;
+
+	ktime_get_boottime_ts64(&time);
+	rmnet_shs_cfg.lpm_ring = ktime_set(time.tv_sec, time.tv_nsec);
+	schedule_work(&rmnet_shs_lpm_work);
 
 	return HRTIMER_NORESTART;
 }
@@ -1549,6 +1556,7 @@ void rmnet_shs_rx_wq_init(void)
 		      rmnet_shs_pb_unboost_cpus, CLOCK_MONOTONIC,
 		      HRTIMER_MODE_REL);
 
+	INIT_WORK(&rmnet_shs_lpm_work, rmnet_shs_lpm_work_fn);
 	INIT_WORK(&shs_rx_work.work, rmnet_flush_buffered);
 }
 
@@ -1640,7 +1648,7 @@ void rmnet_shs_pb_hdr_handler(struct rmnet_map_pb_ind_hdr *pbhdr)
 	rmnet_shs_pb_boost_cpus();
 	pb_bd_timer = &rmnet_shs_cfg.hrtimer_disable_pb_boost;
 	if (hrtimer_active(pb_bd_timer))
-		hrtimer_cancel(pb_bd_timer);
+		hrtimer_try_to_cancel(pb_bd_timer);
 
 	hrtimer_start(pb_bd_timer,
 				  ns_to_ktime(rmnet_shs_pb_boost_timer_ms * NS_IN_MS),
@@ -2114,7 +2122,7 @@ int rmnet_shs_assign(struct sk_buff *skb, struct rmnet_shs_clnt_s *clnt_cfg)
 				      RMNET_SHS_ASSIGN_PARK_TMR_CANCEL,
 				      RMNET_SHS_FORCE_FLUSH_TIME_NSEC,
 				      0xDEF, 0xDEF, 0xDEF, skb, NULL);
-			hrtimer_cancel(&rmnet_shs_cfg.hrtimer_shs);
+			hrtimer_try_to_cancel(&rmnet_shs_cfg.hrtimer_shs);
 		}
 		hrtimer_start(&rmnet_shs_cfg.hrtimer_shs,
 			      ns_to_ktime(rmnet_shs_timeout * NS_IN_MS),
@@ -2254,6 +2262,7 @@ void rmnet_shs_exit(void)
 
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_shs);
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_lpm);
+	cancel_work_sync(&rmnet_shs_lpm_work);
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_wake);
 	wakeup_source_unregister(rmnet_shs_cfg.ws);
 

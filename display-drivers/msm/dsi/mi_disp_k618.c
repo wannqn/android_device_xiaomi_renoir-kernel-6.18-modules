@@ -30,6 +30,7 @@
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/of.h>
+#include <linux/pm_wakeup.h>
 #include <linux/poll.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
@@ -43,6 +44,7 @@
 
 #include "dsi_display.h"
 #include "dsi_panel.h"
+#include "sde_kms.h"
 #include "mi_disp_k618.h"
 
 /* ---- Xiaomi mi_disp UAPI ABI (compatible with renoir 5.4 and newer 6.x HALs) ---- */
@@ -277,6 +279,7 @@ struct k618_mi {
 	struct device *pdev;              /* /dev/mi_display/disp_feature */
 	struct device *ddev[MI_DISP_MAX]; /* /sys/class/mi_display/disp-DSI-<n> */
 	struct dsi_display *disp[MI_DISP_MAX];
+	struct wakeup_source *ws;
 	struct backlight_device *bl_dev[MI_DISP_MAX];
 	struct thermal_cooling_device *bl_cdev;
 	u32 thermal_bl_state;
@@ -299,6 +302,11 @@ static struct k618_mi *g_mi;
 static inline bool disp_ok(int id)
 {
 	return id >= 0 && id < MI_DISP_MAX;
+}
+
+static inline bool k618_disp_suspended(struct dsi_display *d)
+{
+	return !d || !d->drm_dev || sde_kms_is_suspend_blocked(d->drm_dev);
 }
 
 static int k618_disp_id_of(struct dsi_display *d)
@@ -649,12 +657,18 @@ static int k618_set_doze(int disp_id, u32 val)
 
 	d = mi->disp[disp_id];
 	if (d && d->panel) {
+		if (mi->ws)
+			__pm_stay_awake(mi->ws);
 		mutex_lock(&d->display_lock);
 		mutex_lock(&d->panel->panel_lock);
-		k618_parse_panel(disp_id, d->panel);
-		rc = k618_set_doze_locked(d->panel, disp_id, val);
+		if (!k618_disp_suspended(d)) {
+			k618_parse_panel(disp_id, d->panel);
+			rc = k618_set_doze_locked(d->panel, disp_id, val);
+		}
 		mutex_unlock(&d->panel->panel_lock);
 		mutex_unlock(&d->display_lock);
+		if (mi->ws)
+			__pm_relax(mi->ws);
 	}
 	k618_notify_u32(disp_id, MI_DISP_EVENT_DOZE, val);
 	return rc;
@@ -683,11 +697,13 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 	p = d->panel;
 	cfg = &mi->cfg[disp_id];
 
+	if (mi->ws)
+		__pm_stay_awake(mi->ws);
 	mutex_lock(&d->display_lock);
 	mutex_lock(&p->panel_lock);
 	k618_parse_panel(disp_id, p);
 
-	if (!p->panel_initialized &&
+	if ((!p->panel_initialized || k618_disp_suspended(d)) &&
 	    feature_id != DISP_FEATURE_SENSOR_LUX &&
 	    feature_id != DISP_FEATURE_LOW_BRIGHTNESS_FOD &&
 	    feature_id != DISP_FEATURE_FP_STATUS &&
@@ -695,6 +711,8 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 		mi->feature_val[disp_id][feature_id] = val;
 		mutex_unlock(&p->panel_lock);
 		mutex_unlock(&d->display_lock);
+		if (mi->ws)
+			__pm_relax(mi->ws);
 		return 0;
 	}
 
@@ -760,6 +778,8 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 	mi->feature_val[disp_id][feature_id] = val;
 	mutex_unlock(&p->panel_lock);
 	mutex_unlock(&d->display_lock);
+	if (mi->ws)
+		__pm_relax(mi->ws);
 	pr_debug("disp%d feature %u (%s) = %d (rc=%d)\n",
 		 disp_id, feature_id, k618_feature_name(feature_id), val, rc);
 	return rc;
@@ -769,11 +789,17 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 
 static void k618_clone_fallback(int disp_id, u32 clone)
 {
+	struct dsi_display *d;
 	struct backlight_device *bd;
 	u32 max_clone = k618_max_clone(disp_id);
 	unsigned long level;
 
 	if (!g_mi || atomic_read(&g_mi->clone_subs) || !max_clone)
+		return;
+
+	d = g_mi->disp[disp_id];
+	if (k618_disp_suspended(d) || !d->panel || !d->panel->panel_initialized ||
+	    d->panel->power_mode != SDE_MODE_DPMS_ON)
 		return;
 
 	bd = g_mi->bl_dev[disp_id];
@@ -889,8 +915,14 @@ static void k618_dimming_fn(struct work_struct *w)
 	for (id = 0; id < MI_DISP_MAX; id++)
 		if (dw == &mi->dimming_work[id])
 			break;
-	if (id < MI_DISP_MAX)
+	if (id < MI_DISP_MAX) {
+		struct dsi_display *d = mi->disp[id];
+
+		if (k618_disp_suspended(d) || !d->panel ||
+		    d->panel->power_mode != SDE_MODE_DPMS_ON)
+			return;
 		k618_set_feature(id, DISP_FEATURE_DIMMING, 1);
+	}
 }
 
 /* ---- Hooks called from dsi_panel.c / dsi_display.c / sde_connector.c ---- */
@@ -1666,6 +1698,8 @@ int k618_mi_disp_init(void)
 		mi->ddev[MI_DISP_PRIMARY] = NULL;
 	}
 
+	mi->ws = wakeup_source_register(NULL, "mi_disp");
+
 	mi->bl_cdev = thermal_cooling_device_register("brightness0-clone", mi,
 						      &k618_bl_cdev_ops);
 	if (IS_ERR(mi->bl_cdev)) {
@@ -1704,6 +1738,7 @@ void k618_mi_disp_exit(void)
 		if (mi->ddev[id])
 			device_unregister(mi->ddev[id]);
 	}
+	wakeup_source_unregister(mi->ws);
 	device_destroy(mi->class, mi->dev_id);
 	class_destroy(mi->class);
 	cdev_del(&mi->cdev);
