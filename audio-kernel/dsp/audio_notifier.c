@@ -169,21 +169,15 @@ static int audio_notifier_reg_service(int service, int domain)
 	void *handle;
 	int ret = 0;
 	int curr_state = AUDIO_NOTIFIER_SERVICE_DOWN;
-	struct platform_device *pdev = adsp_private;
-	struct adsp_notify_private *priv = NULL;
-	struct rproc *rproc;
-
-	priv = platform_get_drvdata(pdev);
-	if (!priv) {
-		dev_err_ratelimited(&pdev->dev, " %s: Private data get failed\n", __func__);
-		return ret;;
-	}
-
-	rproc = priv->rproc_h;
+	const char *ssr_name = NULL;
 
 	switch (service) {
 	case AUDIO_NOTIFIER_SSR_SERVICE:
-		handle = audio_ssr_register(rproc->name,
+		if (domain == AUDIO_NOTIFIER_ADSP_DOMAIN)
+			ssr_name = "lpass";
+		else if (domain == AUDIO_NOTIFIER_MODEM_DOMAIN)
+			ssr_name = "mpss";
+		handle = audio_ssr_register(ssr_name,
 			service_data[service][domain].hook.nb);
 		break;
 	case AUDIO_NOTIFIER_PDR_SERVICE:

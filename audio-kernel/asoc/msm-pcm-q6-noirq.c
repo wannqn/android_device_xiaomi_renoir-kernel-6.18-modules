@@ -512,6 +512,7 @@ static int msm_pcm_mmap_fd(struct snd_pcm_substream *substream,
 	if (!fptr)
 		return -EBADF;
 	fptr->f_mode = fptr->f_mode | FMODE_WRITE;
+	fput(fptr);
 
 	mmap_fd->dir = dir;
 	mmap_fd->actual_size = ab->actual_size;
@@ -1367,6 +1368,8 @@ static int msm_asoc_pcm_new(struct snd_soc_component *component, struct snd_soc_
 	ret = msm_pcm_add_hwdep_dev(rtd);
 	if (ret)
 		pr_err("%s: Could not add hw dep node\n", __func__);
+
+	rtd->pcm->nonatomic = true;
 
 	return ret;
 }

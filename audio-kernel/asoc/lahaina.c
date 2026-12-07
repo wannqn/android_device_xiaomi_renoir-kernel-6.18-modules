@@ -77,7 +77,7 @@
 #define CODEC_EXT_CLK_RATE          9600000
 #define ADSP_STATE_READY_TIMEOUT_MS 3000
 #define DEV_NAME_STR_LEN            32
-#define WCD_MBHC_HS_V_MAX           1600
+#define WCD_MBHC_HS_V_MAX           1700
 
 #define TDM_CHANNEL_MAX		8
 
@@ -5866,8 +5866,8 @@ static void *def_wcd_mbhc_cal(void)
 		(sizeof(btn_cfg->_v_btn_low[0]) * btn_cfg->num_btn);
 
 	btn_high[0] = 75;
-	btn_high[1] = 150;
-	btn_high[2] = 237;
+	btn_high[1] = 260;
+	btn_high[2] = 500;
 	btn_high[3] = 500;
 	btn_high[4] = 500;
 	btn_high[5] = 500;
@@ -7127,6 +7127,7 @@ static struct snd_soc_dai_link msm_wsa_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_RX_1,
 		.stream_name = LPASS_BE_WSA_CDC_DMA_RX_1,
+		.no_pcm = 1,
 		.playback_only = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_RX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -7138,6 +7139,7 @@ static struct snd_soc_dai_link msm_wsa_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_WSA_CDC_DMA_TX_1,
 		.stream_name = LPASS_BE_WSA_CDC_DMA_TX_1,
+		.no_pcm = 1,
 		.capture_only = 1,
 		.id = MSM_BACKEND_DAI_WSA_CDC_DMA_TX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -7178,6 +7180,7 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_1,
 		.stream_name = LPASS_BE_RX_CDC_DMA_RX_1,
+		.no_pcm = 1,
 		.playback_only = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_1,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -7189,6 +7192,7 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_2,
 		.stream_name = LPASS_BE_RX_CDC_DMA_RX_2,
+		.no_pcm = 1,
 		.playback_only = 1,
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_2,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -7200,6 +7204,7 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_3,
 		.stream_name = LPASS_BE_RX_CDC_DMA_RX_3,
+		.no_pcm = 1,
 		.playback_only = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -7214,6 +7219,7 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_5,
 		.stream_name = LPASS_BE_RX_CDC_DMA_RX_5,
+		.no_pcm = 1,
 		.playback_only = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -7227,8 +7233,9 @@ static struct snd_soc_dai_link msm_rx_tx_cdc_dma_be_dai_links[] = {
 	{
 		.name = LPASS_BE_RX_CDC_DMA_RX_6,
 		.stream_name = LPASS_BE_RX_CDC_DMA_RX_6,
+		.no_pcm = 1,
 		.playback_only = 1,
-                .trigger = {SND_SOC_DPCM_TRIGGER_POST,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
 		.id = MSM_BACKEND_DAI_RX_CDC_DMA_RX_6,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
@@ -8308,8 +8315,11 @@ static void qcom_check_hostless(void *data, struct snd_pcm_substream *substream,
 	if (!rtd)
 		return;
 
-	if (rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE1 ||
+	if (rtd->dai_link->id == MSM_FRONTEND_DAI_MULTIMEDIA6 ||
+		rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE1 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE2 ||
+		rtd->dai_link->id == MSM_BACKEND_DAI_WSA_CDC_DMA_TX_0 ||
+		rtd->dai_link->id == MSM_BACKEND_DAI_TX_CDC_DMA_TX_5 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM1 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM2 ||
 		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM3 ||

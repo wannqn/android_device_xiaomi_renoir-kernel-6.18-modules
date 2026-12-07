@@ -375,6 +375,8 @@ static int msm_audio_ion_map_kernel(void *handle,
 	if (rc) {
 		pr_err("%s: kernel mapping of dma_buf failed\n",
 		       __func__);
+		dma_buf_end_cpu_access((struct dma_buf *)handle,
+				       DMA_BIDIRECTIONAL);
 		goto exit;
 	}
 
@@ -403,7 +405,7 @@ static int msm_audio_protect_memory_region(struct platform_device *pdev)
 	struct reserved_mem *rmem = NULL;
 	u64 size = 0;
 	struct device_node *node = NULL;
-	u64 srcVM[1] = {VMID_HLOS};
+	u64 srcVM = BIT(VMID_HLOS);
 	struct qcom_scm_vmperm destVM[2] = {{VMID_MSS_MSA, PERM_READ | PERM_WRITE},
 		{VMID_HLOS, PERM_READ | PERM_WRITE}};
 	node = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
@@ -427,7 +429,7 @@ static int msm_audio_protect_memory_region(struct platform_device *pdev)
 	addr = rmem->base;
 	size = (size_t)rmem->size;
 	pr_err("%s: addr = %p size = %zu\n", __func__, (void *)(phys_addr_t)addr, (size_t)size);
-	return qcom_scm_assign_mem(addr, size, srcVM, destVM, ARRAY_SIZE(destVM));
+	return qcom_scm_assign_mem(addr, size, &srcVM, destVM, ARRAY_SIZE(destVM));
 exit:
 	return ret;
 }
@@ -516,6 +518,7 @@ int msm_audio_ion_alloc(void **handle, size_t bufsz,
 			goto err;
 		}
 		*handle = dma_heap_buffer_alloc(heap, bufsz, 0, 0);
+		dma_heap_put(heap);
 	} else {
 		pr_debug("%s: audio heap is used\n", __func__);
 		*vaddr = *handle = dma_alloc_coherent(
@@ -550,11 +553,12 @@ int msm_audio_ion_alloc(void **handle, size_t bufsz,
 	} else {
 		rc = msm_audio_dma_buf_map(*handle, *vaddr, paddr,
 						    &bufsz);
+		kfree(iosys_vmap);
 		if (rc) {
 			pr_err("%s: failed to map ION buf, rc = %d\n", __func__,
 				rc);
 			dma_free_coherent(msm_audio_ion_data.cb_dev,
-					  bufsz, vaddr, *paddr);
+					  bufsz, *vaddr, *paddr);
 			goto err;
 		}
 	}
@@ -730,7 +734,12 @@ int msm_audio_ion_import_cma(void  **handle, int fd,
 		}
 	}
 
-	msm_audio_dma_buf_map(*handle, paddr, (dma_addr_t *) plen, &bufsz);
+	rc = msm_audio_ion_dma_buf_map(*handle, paddr, plen, true);
+	if (rc) {
+		pr_err("%s: failed to map CMA dma_buf, rc = %d\n",
+		       __func__, rc);
+		goto err_ion_flag;
+	}
 
 	return 0;
 

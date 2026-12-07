@@ -2,7 +2,7 @@
 # Standalone 6.18 Kbuild for renoir TFA98xx smart speaker amplifier
 
 ccflags-y += -I$(src)/inc
-ccflags-y += -DCONFIG_SND_SOC_TFA9874=1 -DCONFIG_TARGET_PRODUCT_RENOIR=1
+ccflags-y += -DCONFIG_SND_SOC_TFA9874=1 -DCONFIG_TARGET_PRODUCT_RENOIR=1 -DTFA_NON_DSP_SOLUTION
 ccflags-y += -DANI_LITTLE_BYTE_ENDIAN -DANI_LITTLE_BIT_ENDIAN -DDOT11F_LITTLE_ENDIAN_HOST
 ccflags-y += -DANI_COMPILER_TYPE_GCC -DANI_OS_TYPE_ANDROID=6 -D__linux__
 ccflags-y += -Wno-error -Wno-unused-variable -Wno-unused-function -Wno-misleading-indentation

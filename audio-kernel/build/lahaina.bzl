@@ -13,6 +13,7 @@ def define_lahaina():
             "platform_dlkm",
             "native_dlkm",
             "adsp_loader_dlkm",
+            "mmhardware_sysfs_dlkm",
             "q6_pdr_dlkm",
             "pinctrl_lpi_dlkm",
             "pinctrl_wcd_dlkm",
@@ -57,5 +58,8 @@ def define_lahaina():
             "CONFIG_ELUS_PROXIMITY",
             "CONFIG_TARGET_PRODUCT_RENOIR",
             "CONFIG_SND_SOC_TFA9874_DAVI_I2S",
+            "CONFIG_SND_SOC_TFA9874_FOR_DAVI",
+            "CONFIG_SND_SOC_TFA9874",
+            "CONFIG_AUXPCM_DISABLE",
         ]
     )

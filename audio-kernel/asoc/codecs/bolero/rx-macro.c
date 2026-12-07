@@ -333,11 +333,9 @@ enum {
 	BAND_MAX,
 };
 
-#define RX_MACRO_IIR_FILTER_SIZE (sizeof(u32) * BAND_MAX)
 struct rx_macro_iir_filter_ctl {
 	unsigned int iir_idx;
 	unsigned int band_idx;
-	struct soc_bytes_ext bytes_ext;
 };
 
 #define RX_MACRO_IIR_FILTER_CTL(xname, iidx, bidx) \
@@ -348,7 +346,6 @@ struct rx_macro_iir_filter_ctl {
 	.private_value = (unsigned long)&(struct rx_macro_iir_filter_ctl) { \
 		.iir_idx = iidx, \
 		.band_idx = bidx, \
-		.bytes_ext = {.max = RX_MACRO_IIR_FILTER_SIZE, }, \
 	} \
 }
 
@@ -2993,14 +2990,12 @@ static uint32_t get_iir_band_coeff(struct snd_soc_component *component,
 }
 
 static int rx_macro_iir_filter_info(struct snd_kcontrol *kcontrol,
-			struct snd_ctl_elem_info *ucontrol)
+				    struct snd_ctl_elem_info *uinfo)
 {
-	struct rx_macro_iir_filter_ctl *ctl =
-			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
-
-	ucontrol->type = SNDRV_CTL_ELEM_TYPE_BYTES;
-	ucontrol->count = params->max;
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = BAND_MAX;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = INT_MAX;
 
 	return 0;
 }
@@ -3012,30 +3007,35 @@ static int rx_macro_iir_band_audio_mixer_get(struct snd_kcontrol *kcontrol,
 				snd_soc_kcontrol_component(kcontrol);
 	struct rx_macro_iir_filter_ctl *ctl =
 			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
 	int iir_idx = ctl->iir_idx;
 	int band_idx = ctl->band_idx;
-	u32 coeff[BAND_MAX];
-	int coeff_idx = 0;
 
-	for (coeff_idx = 0; coeff_idx < RX_MACRO_SIDETONE_IIR_COEFF_MAX;
-			coeff_idx++) {
-		coeff[coeff_idx] =
-			get_iir_band_coeff(component, iir_idx, band_idx, coeff_idx);
-	}
-
-	memcpy(ucontrol->value.bytes.data, &coeff[0], params->max);
+	ucontrol->value.integer.value[0] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 0);
+	ucontrol->value.integer.value[1] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 1);
+	ucontrol->value.integer.value[2] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 2);
+	ucontrol->value.integer.value[3] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 3);
+	ucontrol->value.integer.value[4] =
+		get_iir_band_coeff(component, iir_idx, band_idx, 4);
 
 	dev_dbg(component->dev, "%s: IIR #%d band #%d b0 = 0x%x\n"
 		"%s: IIR #%d band #%d b1 = 0x%x\n"
 		"%s: IIR #%d band #%d b2 = 0x%x\n"
 		"%s: IIR #%d band #%d a1 = 0x%x\n"
 		"%s: IIR #%d band #%d a2 = 0x%x\n",
-		__func__, iir_idx, band_idx, coeff[0],
-		__func__, iir_idx, band_idx, coeff[1],
-		__func__, iir_idx, band_idx, coeff[2],
-		__func__, iir_idx, band_idx, coeff[3],
-		__func__, iir_idx, band_idx, coeff[4]);
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[0],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[1],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[2],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[3],
+		__func__, iir_idx, band_idx,
+		(uint32_t)ucontrol->value.integer.value[4]);
 	return 0;
 }
 
@@ -3068,18 +3068,14 @@ static int rx_macro_iir_band_audio_mixer_put(struct snd_kcontrol *kcontrol,
 				snd_soc_kcontrol_component(kcontrol);
 	struct rx_macro_iir_filter_ctl *ctl =
 			(struct rx_macro_iir_filter_ctl *)kcontrol->private_value;
-	struct soc_bytes_ext *params = &ctl->bytes_ext;
 	int iir_idx = ctl->iir_idx;
 	int band_idx = ctl->band_idx;
-	u32 coeff[BAND_MAX];
 	int coeff_idx, idx = 0;
 	struct device *rx_dev = NULL;
 	struct rx_macro_priv *rx_priv = NULL;
 
 	if (!rx_macro_get_data(component, &rx_dev, &rx_priv, __func__))
 		return -EINVAL;
-
-	memcpy(&coeff[0], ucontrol->value.bytes.data, params->max);
 
 	/*
 	 * Mask top bit it is reserved
@@ -3092,7 +3088,7 @@ static int rx_macro_iir_band_audio_mixer_put(struct snd_kcontrol *kcontrol,
 	/* Store the coefficients in sidetone coeff array */
 	for (coeff_idx = 0; coeff_idx < RX_MACRO_SIDETONE_IIR_COEFF_MAX;
 		coeff_idx++) {
-		uint32_t value = coeff[coeff_idx];
+		uint32_t value = ucontrol->value.integer.value[coeff_idx];
 
 		set_iir_band_coeff(component, iir_idx, band_idx, value);
 

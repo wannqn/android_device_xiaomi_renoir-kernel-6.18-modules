@@ -35,6 +35,9 @@
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc.h>
 #include <trace/events/rproc_qcom.h>
+#ifdef CONFIG_MMHARDWARE_DETECTION
+#include <linux/mmhardware_sysfs.h>
+#endif
 
 
 #define APR_PKT_IPC_LOG_PAGE_CNT 2
@@ -328,6 +331,10 @@ static void apr_adsp_up(void)
 	if (apr_get_q6_state() != APR_SUBSYS_LOADED) {
 		pr_info("%s: Q6 is Up\n", __func__);
 		dev_info(apr_priv->dev, "M - ADSP Ready\n");
+#ifdef CONFIG_MMHARDWARE_DETECTION
+		register_kobj_under_mmsysfs(MM_HW_ADSP,
+					    MM_HARDWARE_SYSFS_ADSP_FOLDER);
+#endif
 		apr_set_q6_state(APR_SUBSYS_LOADED);
 
 		spin_lock(&apr_priv->apr_lock);

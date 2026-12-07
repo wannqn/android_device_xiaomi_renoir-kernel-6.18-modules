@@ -583,6 +583,21 @@ int afe_port_group_enable(u16 group_id,
 	struct afe_param_id_tdm_lane_cfg *lane_cfg);
 int afe_unmap_rtac_block(uint32_t *mem_map_handle);
 int afe_map_rtac_block(struct rtac_cal_block_data *cal_block);
+#ifdef CONFIG_SND_SOC_TFA9874_FOR_DAVI
+#define AFE_MODULE_ID_TFADSP_RX			(0x1000B911)
+#define AFE_MODULE_ID_TFADSP_TX			(0x1000B912)
+#define AFE_PARAM_ID_TFADSP_TX_SET_ENABLE	(0x1000B920)
+#define AFE_PARAM_ID_TFADSP_RX_CFG		(0x1000B921)
+#define AFE_PARAM_ID_TFADSP_RX_GET_RESULT	(0x1000B922)
+#define AFE_PARAM_ID_TFADSP_RX_SET_BYPASS	(0x1000B923)
+#define AFE_PORT_ID_TFADSP_RX			(AFE_PORT_ID_TERTIARY_MI2S_RX)
+#define AFE_PORT_ID_TFADSP_TX			(AFE_PORT_ID_TERTIARY_MI2S_TX)
+int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead);
+void send_tfa_cal_unmap_memory(void);
+int send_tfa_cal_in_band(void *buf, int cmd_size);
+int send_tfa_cal_set_bypass(void *buf, int cmd_size);
+int send_tfa_cal_set_tx_enable(void *buf, int cmd_size);
+#endif
 int afe_send_slot_mapping_cfg(
 	struct afe_param_id_slot_mapping_cfg *slot_mapping_cfg,
 	u16 port_id);

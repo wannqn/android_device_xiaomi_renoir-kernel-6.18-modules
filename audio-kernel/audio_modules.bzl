@@ -191,6 +191,13 @@ audio_modules.register(
     deps = [":%b_apr_dlkm"],
 )
 
+audio_modules.register(
+    name = "mmhardware_sysfs_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_MMHARDWARE_DETECTION",
+    srcs = ["mmhardware_sysfs.c"],
+)
+
 # >>>> SOC MODULES <<<<
 audio_modules.register(
     name = "swr_dlkm",

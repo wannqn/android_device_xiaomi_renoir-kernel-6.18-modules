@@ -94,6 +94,26 @@ static int msm_pcm_close(struct snd_soc_component *component, struct snd_pcm_sub
 	return 0;
 }
 
+static int msm_pcm_hostless_hw_params(struct snd_soc_component *component,
+				      struct snd_pcm_substream *substream,
+				      struct snd_pcm_hw_params *params)
+{
+	int ret;
+
+	substream->dma_buffer.dev.type = SNDRV_DMA_TYPE_VMALLOC;
+	substream->dma_buffer.dev.dev = NULL;
+	substream->dma_buffer.private_data = NULL;
+
+	ret = snd_pcm_lib_malloc_pages(substream, PAGE_SIZE);
+	return ret < 0 ? ret : 0;
+}
+
+static int msm_pcm_hostless_hw_free(struct snd_soc_component *component,
+				    struct snd_pcm_substream *substream)
+{
+	return snd_pcm_lib_free_pages(substream);
+}
+
 static int msm_pcm_hostless_prepare(struct snd_soc_component *component,
 				struct snd_pcm_substream *substream)
 {
@@ -115,6 +135,8 @@ static int msm_pcm_hostless_prepare(struct snd_soc_component *component,
 static struct snd_soc_component_driver msm_soc_hostless_component = {
 	.name		= DRV_NAME,
 	.prepare 	= msm_pcm_hostless_prepare,
+	.hw_params	= msm_pcm_hostless_hw_params,
+	.hw_free	= msm_pcm_hostless_hw_free,
 	.open      	= msm_pcm_open,
 	.close     	= msm_pcm_close,
 };

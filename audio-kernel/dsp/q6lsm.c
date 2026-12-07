@@ -2823,9 +2823,10 @@ int q6lsm_lab_out_ch_cfg(struct lsm_client *client,
 	int i, rc = 0, param_len = 0;
 
 	if (ch_map == NULL) {
-		pr_err("%s ch_map is NULL!\n",__func__);
+		pr_err("%s ch_map is NULL!\n", __func__);
 		rc = -EINVAL;
-  	}
+		return rc;
+	}
 	param_len = sizeof(*lab_out_cfg) +
 		    sizeof(u8) * out_params->num_chs;
 
