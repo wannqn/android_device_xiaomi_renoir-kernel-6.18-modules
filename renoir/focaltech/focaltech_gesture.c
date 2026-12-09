@@ -197,9 +197,10 @@ static ssize_t fts_gesture_bm_store(struct device *dev,
 	struct fts_ts_data *ts_data = dev_get_drvdata(dev);
 	int value = 0xFF;
 
-	mutex_lock(&ts_data->input_dev->mutex);
 	if (kstrtoint(buf, 10, &value))
 		return -EINVAL;
+
+	mutex_lock(&ts_data->input_dev->mutex);
 	FTS_DEBUG("gesture bmode:%d->%d", ts_data->gesture_bmode, value);
 	ts_data->gesture_bmode = value;
 	mutex_unlock(&ts_data->input_dev->mutex);
@@ -388,6 +389,7 @@ int fts_gesture_readdata(struct fts_ts_data *ts_data, u8 *touch_buf)
 	}
 
 	/* report gesture to OS */
+	pm_wakeup_event(ts_data->dev, 500);
 	fts_gesture_report(input_dev, gesture->gesture_id);
 	return 0;
 }

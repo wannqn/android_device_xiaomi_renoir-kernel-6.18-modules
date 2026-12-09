@@ -62,6 +62,11 @@ static ssize_t ir_spi_chardev_write(struct file *file,
 
 	mutex_lock(&idata->mutex);
 
+	if (!idata->spi) {
+		ret = -ENODEV;
+		goto out_unlock;
+	}
+
 	if (idata->xfer.len && idata->xfer.len != length) {
 		ret = -EINVAL;
 		goto out_unlock;
@@ -174,6 +179,11 @@ static long ir_spi_chardev_ioctl(struct file *file, unsigned int cmd,
 
 		mutex_lock(&idata->mutex);
 
+		if (!idata->spi) {
+			ret = -ENODEV;
+			goto out_unlock;
+		}
+
 		if (idata->xfer.len == p)
 			goto out_unlock;
 
@@ -265,10 +275,15 @@ static void ir_spi_remove(struct spi_device *spi)
 	struct ir_spi_data *idata = spi_get_drvdata(spi);
 
 	misc_deregister(&ir_spi_dev_drv);
-	ir_spi_data_g = NULL;
+	if (ir_spi_data_g == idata)
+		ir_spi_data_g = NULL;
 	if (idata) {
+		mutex_lock(&idata->mutex);
+		idata->spi = NULL;
 		kfree(idata->buffer);
 		idata->buffer = NULL;
+		idata->buffer_size = 0;
+		mutex_unlock(&idata->mutex);
 	}
 }
 
@@ -293,6 +308,7 @@ static struct spi_driver ir_spi_driver = {
 	.driver = {
 		.name = IR_SPI_DRIVER_NAME,
 		.of_match_table = ir_spi_of_match,
+		.suppress_bind_attrs = true,
 	},
 };
 

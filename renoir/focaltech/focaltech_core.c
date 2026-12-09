@@ -2446,6 +2446,9 @@ static int fts_set_cur_value(int mode, int value)
 
 static int fts_reset_mode(int mode)
 {
+	if (!fts_data || mode < 0)
+		return -EINVAL;
+
 	if (mode == Touch_Game_Mode) {
 		fts_restore_normal_mode();
 	} else if (mode < Touch_Report_Rate) {
@@ -2809,6 +2812,8 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	if (ret)
 		FTS_ERROR("init gesture fail");
 
+	device_init_wakeup(ts_data->dev, true);
+
 #if FTS_TEST_EN
 	ret = fts_test_init(ts_data);
 	if (ret)
@@ -2899,6 +2904,7 @@ err_class_create:
 #endif
 
 err_irq_req:
+	device_init_wakeup(ts_data->dev, false);
 #if FTS_POWER_SOURCE_CUST_EN
 err_power_init:
 	fts_power_source_exit(ts_data);
@@ -2926,6 +2932,7 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 {
 	FTS_FUNC_ENTER();
 
+	device_init_wakeup(ts_data->dev, false);
 	cancel_work_sync(&fts_data->resume_work);
 	cancel_work_sync(&fts_data->suspend_work);
 	cancel_work_sync(&fts_data->fps_work);
@@ -3125,6 +3132,8 @@ static int fts_pm_suspend(struct device *dev)
 	struct fts_ts_data *ts_data = dev_get_drvdata(dev);
 
 	FTS_INFO("system enters into pm_suspend");
+	if (ts_data->ts_workqueue)
+		flush_workqueue(ts_data->ts_workqueue);
 	ts_data->pm_suspend = true;
 	reinit_completion(&ts_data->pm_completion);
 	return 0;

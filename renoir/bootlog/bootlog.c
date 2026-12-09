@@ -215,9 +215,18 @@ static void pmsg_setup(void)
 		return;
 	}
 	of_property_read_u32(np, "ftrace-size", &ftrace);
-	of_node_put(np);
+	{
+		u32 ecc_size = 0;
+
+		of_property_read_u32(np, "ecc-size", &ecc_size);
+		of_node_put(np);
+		if (ecc_size) {
+			pr_info("bootlog: skipping pmsg mirror (ecc-size=%u)\n", ecc_size);
+			return;
+		}
+	}
 	at = res.start + resource_size(&res) - ftrace - pmsg;
-	pmsg_va = memremap(at, pmsg, MEMREMAP_WB);
+	pmsg_va = memremap(at, pmsg, MEMREMAP_WC);
 	stage = kmalloc(PMSG_STAGE, GFP_KERNEL);
 	if (!pmsg_va || !stage)
 		goto fail;

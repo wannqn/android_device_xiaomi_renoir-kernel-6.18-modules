@@ -280,6 +280,8 @@ struct k618_mi {
 	struct device *ddev[MI_DISP_MAX]; /* /sys/class/mi_display/disp-DSI-<n> */
 	struct dsi_display *disp[MI_DISP_MAX];
 	struct wakeup_source *ws;
+	spinlock_t ws_lock;
+	int ws_ref;
 	struct backlight_device *bl_dev[MI_DISP_MAX];
 	struct thermal_cooling_device *bl_cdev;
 	u32 thermal_bl_state;
@@ -306,7 +308,39 @@ static inline bool disp_ok(int id)
 
 static inline bool k618_disp_suspended(struct dsi_display *d)
 {
-	return !d || !d->drm_dev || sde_kms_is_suspend_blocked(d->drm_dev);
+	struct msm_kms *kms;
+
+	if (!d || !d->drm_dev)
+		return true;
+	kms = ddev_to_msm_kms(d->drm_dev);
+	if (!kms)
+		return true;
+	return READ_ONCE(to_sde_kms(kms)->suspend_block) ||
+	       sde_kms_is_suspend_state(d->drm_dev);
+}
+
+static inline void k618_ws_get(struct k618_mi *mi)
+{
+	unsigned long flags;
+
+	if (!mi || !mi->ws)
+		return;
+	spin_lock_irqsave(&mi->ws_lock, flags);
+	if (++mi->ws_ref == 1)
+		__pm_stay_awake(mi->ws);
+	spin_unlock_irqrestore(&mi->ws_lock, flags);
+}
+
+static inline void k618_ws_put(struct k618_mi *mi)
+{
+	unsigned long flags;
+
+	if (!mi || !mi->ws)
+		return;
+	spin_lock_irqsave(&mi->ws_lock, flags);
+	if (mi->ws_ref > 0 && --mi->ws_ref == 0)
+		__pm_relax(mi->ws);
+	spin_unlock_irqrestore(&mi->ws_lock, flags);
 }
 
 static int k618_disp_id_of(struct dsi_display *d)
@@ -652,23 +686,27 @@ static int k618_set_doze(int disp_id, u32 val)
 	if (!mi || !disp_ok(disp_id) || val > DOZE_BRIGHTNESS_LBM)
 		return -EINVAL;
 
-	mi->doze_brightness[disp_id] = val;
-	mi->feature_val[disp_id][DISP_FEATURE_DOZE_BRIGHTNESS] = val;
-
 	d = mi->disp[disp_id];
 	if (d && d->panel) {
-		if (mi->ws)
-			__pm_stay_awake(mi->ws);
+		k618_ws_get(mi);
 		mutex_lock(&d->display_lock);
 		mutex_lock(&d->panel->panel_lock);
-		if (!k618_disp_suspended(d)) {
+		if (k618_disp_suspended(d)) {
+			rc = -EBUSY;
+		} else {
+			mi->doze_brightness[disp_id] = val;
+			mi->feature_val[disp_id][DISP_FEATURE_DOZE_BRIGHTNESS] = val;
 			k618_parse_panel(disp_id, d->panel);
 			rc = k618_set_doze_locked(d->panel, disp_id, val);
 		}
 		mutex_unlock(&d->panel->panel_lock);
 		mutex_unlock(&d->display_lock);
-		if (mi->ws)
-			__pm_relax(mi->ws);
+		k618_ws_put(mi);
+		if (rc == -EBUSY)
+			return rc;
+	} else {
+		mi->doze_brightness[disp_id] = val;
+		mi->feature_val[disp_id][DISP_FEATURE_DOZE_BRIGHTNESS] = val;
 	}
 	k618_notify_u32(disp_id, MI_DISP_EVENT_DOZE, val);
 	return rc;
@@ -697,8 +735,7 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 	p = d->panel;
 	cfg = &mi->cfg[disp_id];
 
-	if (mi->ws)
-		__pm_stay_awake(mi->ws);
+	k618_ws_get(mi);
 	mutex_lock(&d->display_lock);
 	mutex_lock(&p->panel_lock);
 	k618_parse_panel(disp_id, p);
@@ -711,8 +748,7 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 		mi->feature_val[disp_id][feature_id] = val;
 		mutex_unlock(&p->panel_lock);
 		mutex_unlock(&d->display_lock);
-		if (mi->ws)
-			__pm_relax(mi->ws);
+		k618_ws_put(mi);
 		return 0;
 	}
 
@@ -778,8 +814,7 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 	mi->feature_val[disp_id][feature_id] = val;
 	mutex_unlock(&p->panel_lock);
 	mutex_unlock(&d->display_lock);
-	if (mi->ws)
-		__pm_relax(mi->ws);
+	k618_ws_put(mi);
 	pr_debug("disp%d feature %u (%s) = %d (rc=%d)\n",
 		 disp_id, feature_id, k618_feature_name(feature_id), val, rc);
 	return rc;
@@ -789,29 +824,43 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 
 static void k618_clone_fallback(int disp_id, u32 clone)
 {
+	struct k618_mi *mi = g_mi;
 	struct dsi_display *d;
 	struct backlight_device *bd;
 	u32 max_clone = k618_max_clone(disp_id);
 	unsigned long level;
+	bool active = false;
 
-	if (!g_mi || atomic_read(&g_mi->clone_subs) || !max_clone)
+	if (!mi || atomic_read(&mi->clone_subs) || !max_clone)
 		return;
 
-	d = g_mi->disp[disp_id];
-	if (k618_disp_suspended(d) || !d->panel || !d->panel->panel_initialized ||
-	    d->panel->power_mode != SDE_MODE_DPMS_ON)
+	d = mi->disp[disp_id];
+	bd = mi->bl_dev[disp_id];
+	if (!d || !bd)
 		return;
 
-	bd = g_mi->bl_dev[disp_id];
-	if (!bd)
-		return;
+	k618_ws_get(mi);
 
-	if (max_clone == bd->props.max_brightness)
-		level = min_t(unsigned long, clone, bd->props.max_brightness);
-	else
-		level = mult_frac((unsigned long)min(clone, max_clone),
-				  bd->props.max_brightness, max_clone);
-	backlight_device_set_brightness(bd, level);
+	mutex_lock(&d->display_lock);
+	if (d->panel) {
+		mutex_lock(&d->panel->panel_lock);
+		active = !k618_disp_suspended(d) &&
+			 d->panel->panel_initialized &&
+			 d->panel->power_mode == SDE_MODE_DPMS_ON;
+		mutex_unlock(&d->panel->panel_lock);
+	}
+	mutex_unlock(&d->display_lock);
+
+	if (active) {
+		if (max_clone == bd->props.max_brightness)
+			level = min_t(unsigned long, clone, bd->props.max_brightness);
+		else
+			level = mult_frac((unsigned long)min(clone, max_clone),
+					  bd->props.max_brightness, max_clone);
+		backlight_device_set_brightness(bd, level);
+	}
+
+	k618_ws_put(mi);
 }
 
 static void k618_apply_clone(int disp_id, u32 clone)
@@ -1073,6 +1122,7 @@ void k618_mi_disp_post_lp(struct dsi_panel *panel, int power_mode, int rc)
 	id = k618_panel_id_of(panel);
 	k618_parse_panel(id, panel);
 	cancel_delayed_work(&g_mi->dimming_work[id]);
+	g_mi->cfg[id].dimming_blocked = true;
 	k618_notify_u32(id, MI_DISP_EVENT_POWER, (u32)power_mode);
 	doze = g_mi->doze_brightness[id];
 	if (doze_cmd && (doze == DOZE_BRIGHTNESS_HBM || doze == DOZE_BRIGHTNESS_LBM)) {
@@ -1082,7 +1132,6 @@ void k618_mi_disp_post_lp(struct dsi_panel *panel, int power_mode, int rc)
 			if (!dsi_panel_tx_cmd_set(panel, cmd, false))
 				g_mi->cfg[id].applied_doze = doze;
 		}
-		g_mi->cfg[id].dimming_blocked = true;
 	}
 }
 
@@ -1199,7 +1248,6 @@ static ssize_t k618_read(struct file *f, char __user *buf, size_t count, loff_t 
 		spin_lock_irq(&g_mi->client_lock);
 		if (!list_empty(&c->event_list)) {
 			e = list_first_entry(&c->event_list, struct k618_pending, link);
-			c->event_space += e->event.base.length;
 			list_del(&e->link);
 		}
 		spin_unlock_irq(&g_mi->client_lock);
@@ -1223,22 +1271,26 @@ static ssize_t k618_read(struct file *f, char __user *buf, size_t count, loff_t 
 		len = e->event.base.length;
 		if (len > count - ret) {
 			spin_lock_irq(&g_mi->client_lock);
-			c->event_space -= len;
 			list_add(&e->link, &c->event_list);
 			spin_unlock_irq(&g_mi->client_lock);
-			wake_up_interruptible(&c->event_wait);
+			if (ret == 0)
+				ret = -EINVAL;
+			else
+				wake_up_interruptible(&c->event_wait);
 			break;
 		}
 		if (copy_to_user(buf + ret, &e->event, len)) {
 			if (ret == 0)
 				ret = -EFAULT;
 			spin_lock_irq(&g_mi->client_lock);
-			c->event_space -= len;
 			list_add(&e->link, &c->event_list);
 			spin_unlock_irq(&g_mi->client_lock);
 			wake_up_interruptible(&c->event_wait);
 			break;
 		}
+		spin_lock_irq(&g_mi->client_lock);
+		c->event_space += len;
+		spin_unlock_irq(&g_mi->client_lock);
 		ret += len;
 		kfree(e);
 	}
@@ -1661,6 +1713,7 @@ int k618_mi_disp_init(void)
 	INIT_LIST_HEAD(&mi->client_list);
 	spin_lock_init(&mi->client_lock);
 	spin_lock_init(&mi->stats_lock);
+	spin_lock_init(&mi->ws_lock);
 	atomic_set(&mi->clone_subs, 0);
 	for (id = 0; id < MI_DISP_MAX; id++)
 		INIT_DELAYED_WORK(&mi->dimming_work[id], k618_dimming_fn);

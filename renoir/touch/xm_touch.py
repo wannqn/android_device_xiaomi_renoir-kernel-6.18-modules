@@ -101,6 +101,9 @@ sub(
 \tbool screen_off;
 \tbool gesture_mode;
 \tbool irq_wake;
+\tbool suspended;
+\tbool powered_off;
+\tbool charger_reg;
 \tbool palm_status;
 \tbool palm_active;
 \tbool charger_on;
@@ -202,7 +205,7 @@ static int goodix_berlin_send_bool_cmd_locked(struct goodix_berlin_core *cd,
 {
 \tu8 data = on ? 1 : 0;
 
-\tif (cd->screen_off || cd->gesture_mode)
+\tif (cd->suspended || cd->powered_off || cd->screen_off || cd->gesture_mode)
 \t\treturn 0;
 
 \treturn goodix_berlin_send_cmd(cd, cmd, &data, sizeof(data));
@@ -221,7 +224,7 @@ static int goodix_berlin_send_game_locked(struct goodix_berlin_core *cd)
 \tu8 orient_bits;
 \tu8 data[2];
 
-\tif (cd->screen_off || cd->gesture_mode)
+\tif (cd->suspended || cd->powered_off || cd->screen_off || cd->gesture_mode)
 \t\treturn 0;
 
 \tif (orient == GOODIX_PANEL_ORIENTATION_90)
@@ -242,7 +245,7 @@ static int goodix_berlin_send_game_locked(struct goodix_berlin_core *cd)
 /* Called with dt2w_lock held */
 static void goodix_berlin_reapply_locked(struct goodix_berlin_core *cd)
 {
-\tif (cd->screen_off || cd->gesture_mode)
+\tif (cd->suspended || cd->powered_off || cd->screen_off || cd->gesture_mode)
 \t\treturn;
 
 \tif (cd->charger_on)
@@ -260,6 +263,32 @@ static void goodix_berlin_update_gesture_locked(struct goodix_berlin_core *cd)
 {
 \tbool aod = goodix_berlin_gesture_aod_active(cd);
 \tbool want = (cd->dt2w || aod) && cd->screen_off;
+
+\tif (cd->suspended)
+\t\treturn;
+
+\tif (cd->screen_off && !want) {
+\t\tif (cd->irq_wake && !disable_irq_wake(cd->irq))
+\t\t\tcd->irq_wake = false;
+\t\tWRITE_ONCE(cd->gesture_mode, false);
+\t\tif (!cd->powered_off) {
+\t\t\tdisable_irq(cd->irq);
+\t\t\tgoodix_berlin_power_off(cd);
+\t\t\tcd->powered_off = true;
+\t\t}
+\t\treturn;
+\t}
+
+\tif (cd->powered_off) {
+\t\tif (goodix_berlin_power_on(cd))
+\t\t\treturn;
+\t\tcd->powered_off = false;
+\t\tenable_irq(cd->irq);
+\t\tif (!want) {
+\t\t\tgoodix_berlin_reapply_locked(cd);
+\t\t\treturn;
+\t\t}
+\t}
 
 \tif (want == cd->gesture_mode) {
 \t\tif (want)
@@ -310,7 +339,8 @@ static void goodix_berlin_game_work(struct work_struct *work)
 \t\tcontainer_of(work, struct goodix_berlin_core, game_work);
 
 \tmutex_lock(&cd->dt2w_lock);
-\tgoodix_berlin_send_game_locked(cd);
+\tif (!cd->suspended && !cd->powered_off && !cd->gesture_mode)
+\t\tgoodix_berlin_send_game_locked(cd);
 \tmutex_unlock(&cd->dt2w_lock);
 }
 
@@ -321,7 +351,8 @@ static void goodix_berlin_charger_work(struct work_struct *work)
 \tbool supplied = power_supply_is_system_supplied() > 0;
 
 \tmutex_lock(&cd->dt2w_lock);
-\tif (supplied != cd->charger_on) {
+\tif (!cd->suspended && !cd->powered_off && !cd->gesture_mode &&
+\t    supplied != cd->charger_on) {
 \t\tcd->charger_on = supplied;
 \t\tgoodix_berlin_send_bool_cmd_locked(cd, GOODIX_BERLIN_CMD_CHARGER,
 \t\t\t\t\t\t   supplied);
@@ -335,7 +366,8 @@ static void goodix_berlin_reapply_work(struct work_struct *work)
 \t\tcontainer_of(work, struct goodix_berlin_core, reapply_work);
 
 \tmutex_lock(&cd->dt2w_lock);
-\tgoodix_berlin_reapply_locked(cd);
+\tif (!cd->suspended && !cd->powered_off && !cd->gesture_mode)
+\t\tgoodix_berlin_reapply_locked(cd);
 \tmutex_unlock(&cd->dt2w_lock);
 }
 
@@ -642,6 +674,7 @@ static void goodix_berlin_gesture_irq(struct goodix_berlin_core *cd)
 \t}
 
 \tif (key) {
+\t\tpm_wakeup_event(cd->dev, 500);
 \t\tinput_report_key(cd->input_dev, key, 1);
 \t\tinput_sync(cd->input_dev);
 \t\tinput_report_key(cd->input_dev, key, 0);
@@ -649,10 +682,8 @@ static void goodix_berlin_gesture_irq(struct goodix_berlin_core *cd)
 \t}
 
 \tregmap_write(cd->regmap, cd->touch_data_addr, 0);
-\tmutex_lock(&cd->dt2w_lock);
-\tif (cd->gesture_mode)
-\t\tgoodix_berlin_arm_gesture_locked(cd);
-\tmutex_unlock(&cd->dt2w_lock);
+\tif (READ_ONCE(cd->gesture_mode))
+\t\tschedule_work(&cd->blank_work);
 }
 
 static irqreturn_t goodix_berlin_irq(int irq, void *data)
@@ -722,10 +753,27 @@ sub(
 }""",
     """\tstruct goodix_berlin_core *cd = dev_get_drvdata(dev);
 
-\tdisable_irq(cd->irq);
-\tif (READ_ONCE(cd->gesture_mode))
-\t\treturn 0;
-\tgoodix_berlin_power_off(cd);
+\tflush_work(&cd->blank_work);
+
+\tmutex_lock(&cd->dt2w_lock);
+\tcd->suspended = true;
+\tmutex_unlock(&cd->dt2w_lock);
+
+\tcancel_work_sync(&cd->game_work);
+\tcancel_work_sync(&cd->charger_work);
+\tcancel_work_sync(&cd->reapply_work);
+\tflush_work(&cd->blank_work);
+
+\tmutex_lock(&cd->dt2w_lock);
+\tif (!cd->powered_off) {
+\t\tdisable_irq(cd->irq);
+\t\tif (!cd->gesture_mode) {
+\t\t\tgoodix_berlin_power_off(cd);
+\t\t\tcd->powered_off = true;
+\t\t}
+\t}
+\tmutex_unlock(&cd->dt2w_lock);
+\tflush_work(&cd->blank_work);
 
 \treturn 0;
 }""",
@@ -741,19 +789,30 @@ sub(
 
 \tenable_irq(cd->irq);""",
     """\tstruct goodix_berlin_core *cd = dev_get_drvdata(dev);
-\tint error;
+\tint error = 0;
 
-\tif (READ_ONCE(cd->gesture_mode)) {
+\tmutex_lock(&cd->dt2w_lock);
+\tcd->suspended = false;
+\tif (cd->gesture_mode) {
 \t\tenable_irq(cd->irq);
-\t\treturn 0;
+\t\tgoodix_berlin_update_gesture_locked(cd);
+\t} else if (!cd->screen_off) {
+\t\tif (cd->powered_off) {
+\t\t\terror = goodix_berlin_power_on(cd);
+\t\t\tif (!error) {
+\t\t\t\tcd->powered_off = false;
+\t\t\t\tenable_irq(cd->irq);
+\t\t\t\tschedule_work(&cd->reapply_work);
+\t\t\t}
+\t\t} else {
+\t\t\tenable_irq(cd->irq);
+\t\t}
+\t} else {
+\t\tgoodix_berlin_update_gesture_locked(cd);
 \t}
-
-\terror = goodix_berlin_power_on(cd);
+\tmutex_unlock(&cd->dt2w_lock);
 \tif (error)
-\t\treturn error;
-
-\tenable_irq(cd->irq);
-\tschedule_work(&cd->reapply_work);""",
+\t\treturn error;""",
 )
 
 sub(
@@ -821,44 +880,72 @@ sub(
 {
 \tstruct goodix_berlin_core *cd = data;
 
-\tgoodix_berlin_power_off(cd);
+\tif (!cd->powered_off)
+\t\tgoodix_berlin_power_off(cd);
 }
 
 static void goodix_berlin_cleanup_act(void *data)
 {
 \tstruct goodix_berlin_core *cd = data;
 
-\tpower_supply_unreg_notifier(&cd->charger_notifier);
+\tif (goodix_berlin_xm_cd == cd)
+\t\tgoodix_berlin_xm_cd = NULL;
+\tif (cd->charger_reg) {
+\t\tpower_supply_unreg_notifier(&cd->charger_notifier);
+\t\tcd->charger_reg = false;
+\t}
 \tcancel_delayed_work_sync(&cd->panel_work);
+\tif (cd->panel_cookie) {
+\t\tpanel_event_notifier_unregister(cd->panel_cookie);
+\t\tcd->panel_cookie = NULL;
+\t}
+\tif (cd->irq_wake) {
+\t\tdisable_irq_wake(cd->irq);
+\t\tcd->irq_wake = false;
+\t}
 \tcancel_work_sync(&cd->blank_work);
 \tcancel_work_sync(&cd->game_work);
 \tcancel_work_sync(&cd->charger_work);
 \tcancel_work_sync(&cd->reapply_work);
-\tif (cd->panel_cookie)
-\t\tpanel_event_notifier_unregister(cd->panel_cookie);
-\tif (goodix_berlin_xm_cd == cd)
-\t\tgoodix_berlin_xm_cd = NULL;
+\tdevice_init_wakeup(cd->dev, false);
 }""",
 )
 
 sub(
-    """\tdev_set_drvdata(dev, cd);
+    """\terror = devm_request_threaded_irq(dev, cd->irq, NULL, goodix_berlin_irq,
+\t\t\t\t\t  IRQF_ONESHOT, "goodix-berlin", cd);
+\tif (error) {
+\t\tdev_err(dev, "request threaded irq failed: %d\\n", error);
+\t\treturn error;
+\t}
+
+\tdev_set_drvdata(dev, cd);
 
 \tdev_dbg(dev, "Goodix Berlin %s Touchscreen Controller",""",
     """\tdev_set_drvdata(dev, cd);
 
 \tmutex_init(&cd->dt2w_lock);
+\tdevice_init_wakeup(dev, true);
 \tgoodix_berlin_init_touchmode(cd);
 \tINIT_WORK(&cd->blank_work, goodix_berlin_blank_work);
 \tINIT_WORK(&cd->game_work, goodix_berlin_game_work);
 \tINIT_WORK(&cd->charger_work, goodix_berlin_charger_work);
 \tINIT_WORK(&cd->reapply_work, goodix_berlin_reapply_work);
 \tINIT_DELAYED_WORK(&cd->panel_work, goodix_berlin_panel_work);
-\tcd->charger_notifier.notifier_call = goodix_berlin_charger_cb;
-\tpower_supply_reg_notifier(&cd->charger_notifier);
 \terror = devm_add_action_or_reset(dev, goodix_berlin_cleanup_act, cd);
 \tif (error)
 \t\treturn error;
+
+\terror = devm_request_threaded_irq(dev, cd->irq, NULL, goodix_berlin_irq,
+\t\t\t\t\t  IRQF_ONESHOT, "goodix-berlin", cd);
+\tif (error) {
+\t\tdev_err(dev, "request threaded irq failed: %d\\n", error);
+\t\treturn error;
+\t}
+
+\tcd->charger_notifier.notifier_call = goodix_berlin_charger_cb;
+\tif (!power_supply_reg_notifier(&cd->charger_notifier))
+\t\tcd->charger_reg = true;
 \tschedule_delayed_work(&cd->panel_work, 0);
 \tschedule_work(&cd->charger_work);
 

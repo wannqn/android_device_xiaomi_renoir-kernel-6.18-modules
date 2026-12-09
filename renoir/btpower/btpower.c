@@ -955,6 +955,7 @@ static int bt_power_probe(struct platform_device *pdev)
 
 free_pdata:
 	kfree(bt_power_pdata);
+	bt_power_pdata = NULL;
 	return ret;
 }
 
@@ -967,6 +968,7 @@ static void bt_power_remove(struct platform_device *pdev)
 	bt_power_vreg_put();
 
 	kfree(bt_power_pdata);
+	bt_power_pdata = NULL;
 }
 
 int btpower_register_slimdev(struct device *dev)

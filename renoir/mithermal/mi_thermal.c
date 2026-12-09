@@ -397,7 +397,7 @@ static void sc_work_fn(struct work_struct *work)
 	}
 
 	/* The charger firmware guards the cell too, these keep a margin */
-	floor = READ_ONCE(sc_min_ua);
+	floor = clamp(READ_ONCE(sc_min_ua), 0, SC_MAX_UA);
 	if (batt_temp >= 450 || skin >= 47000) {
 		floor = 0;
 		budget = min(budget, 500000);
@@ -603,13 +603,16 @@ static void __exit mi_thermal_exit(void)
 		put_device(&sc_cdev->device);
 	if (sc_batt)
 		power_supply_put(sc_batt);
+	device_unregister(msg_dev);
+	mutex_lock(&limits_lock);
 	for (cpu = 0; cpu < NR_CPUS; cpu++) {
 		if (!limit_policy[cpu])
 			continue;
 		freq_qos_remove_request(&limit_req[cpu]);
 		cpufreq_cpu_put(limit_policy[cpu]);
+		limit_policy[cpu] = NULL;
 	}
-	device_unregister(msg_dev);
+	mutex_unlock(&limits_lock);
 	thermal_cooling_device_unregister(cdev);
 }
 

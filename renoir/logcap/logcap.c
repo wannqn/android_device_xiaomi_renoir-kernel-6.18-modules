@@ -70,14 +70,23 @@ static const char *const tags[] = {
 
 static bool to_logd(struct sock *sk)
 {
-	struct sock *peer = unix_peer(sk);
+	struct sock *peer;
 	struct unix_address *addr;
+	int len;
+	char sun_path[sizeof("/dev/socket/logdw")];
 
-	if (!peer)
+	if (copy_from_kernel_nofault(&peer, &unix_sk(sk)->peer, sizeof(peer)) || !peer)
 		return false;
-	addr = READ_ONCE(unix_sk(peer)->addr);
-	return addr && addr->len > offsetof(struct sockaddr_un, sun_path) &&
-	       !strncmp(addr->name->sun_path, "/dev/socket/logdw", sizeof("/dev/socket/logdw"));
+	if (copy_from_kernel_nofault(&addr, &unix_sk(peer)->addr, sizeof(addr)) || !addr)
+		return false;
+	if (copy_from_kernel_nofault(&len, &addr->len, sizeof(len)))
+		return false;
+	if (len < (int)(offsetof(struct sockaddr_un, sun_path) + sizeof("/dev/socket/logdw") - 1))
+		return false;
+	if (copy_from_kernel_nofault(sun_path, addr->name->sun_path, sizeof(sun_path) - 1))
+		return false;
+	sun_path[sizeof(sun_path) - 1] = '\0';
+	return !strcmp(sun_path, "/dev/socket/logdw");
 }
 
 static size_t copy_payload(struct iov_iter *it, char *dst, size_t max)
