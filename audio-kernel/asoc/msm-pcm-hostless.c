@@ -104,7 +104,7 @@ static int msm_pcm_hostless_hw_params(struct snd_soc_component *component,
 	substream->dma_buffer.dev.dev = NULL;
 	substream->dma_buffer.private_data = NULL;
 
-	ret = snd_pcm_lib_malloc_pages(substream, PAGE_SIZE);
+	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(params));
 	return ret < 0 ? ret : 0;
 }
 

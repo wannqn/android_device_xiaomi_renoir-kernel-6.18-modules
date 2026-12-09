@@ -3671,6 +3671,8 @@ void cnss_recovery_handler(struct cnss_plat_data *plat_priv)
 	    !test_bit(CNSS_DRIVER_REGISTERED, &plat_priv->driver_state)) {
 		cnss_pr_dbg("Host driver not registered yet, ignore Device Power Up, 0x%lx\n",
 			    plat_priv->driver_state);
+		__pm_relax(plat_priv->recovery_ws);
+		clear_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
 		return;
 	}
 
@@ -3700,7 +3702,8 @@ void cnss_device_crashed(struct device *dev)
 	if (!plat_priv)
 		return;
 
-	set_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
+	if (test_and_set_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state))
+		return;
 	schedule_work(&plat_priv->recovery_work);
 }
 EXPORT_SYMBOL(cnss_device_crashed);

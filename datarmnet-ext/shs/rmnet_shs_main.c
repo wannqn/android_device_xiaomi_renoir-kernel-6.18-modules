@@ -106,10 +106,12 @@ ssize_t change_rps(struct netdev_rx_queue *queue, u8 cpu, u8 ff)
 	struct rps_map *old_map, *map;
 	cpumask_var_t mask;
 
+	rcu_read_lock();
 	map = rcu_dereference(queue->rps_map);
 	if (map) {
 		map->cpus[0] = cpu;
 		map->len = 1;
+		rcu_read_unlock();
 		if ((1 << cpu) & PERF_MASK)
 			rmnet_shs_switch_reason[RMNET_SHS_PHY_SWITCH_SILVER_TO_G_ACT]++;
 		else
@@ -117,6 +119,7 @@ ssize_t change_rps(struct netdev_rx_queue *queue, u8 cpu, u8 ff)
 
 		return 0;
 	}
+	rcu_read_unlock();
 
 	if (!alloc_cpumask_var(&mask, GFP_ATOMIC))
 		return -ENOMEM;
@@ -142,11 +145,12 @@ ssize_t change_rps(struct netdev_rx_queue *queue, u8 cpu, u8 ff)
 	/* Any backlog when we switch could potentially lead to ooo */
 	old_map = rcu_dereference(queue->rps_map);
 	rcu_assign_pointer(queue->rps_map, map);
+	rcu_read_unlock();
 
-	kfree(old_map);
+	if (old_map)
+		kfree_rcu(old_map, rcu);
 
 	free_cpumask_var(mask);
-	rcu_read_unlock();
 	return 0;
 }
 /* Evaluates the incoming transport protocol of the incoming skb. Determines
@@ -1397,12 +1401,18 @@ static void rmnet_shs_flush_core(u8 cpu_num)
 	/* This is needed incase no new cpu packets were parked so none
 	 * would be flushed and execute below in flush_node
 	 */
-	if (cpu_num == rmnet_shs_cfg.phy_old_cpu &&
-	    rmnet_module_hook_is_set(RMNET_MODULE_HOOK_SHS_SWITCH)) {
-		rmnet_shs_switch_disable();
-		rmnet_shs_cfg.max_phy_steer = 0;
-		/*Just force flushed, change old cpu to current cpu */
-		rmnet_shs_cfg.phy_old_cpu = rmnet_shs_cfg.phy_acpu;
+	if (cpu_num == rmnet_shs_cfg.phy_old_cpu) {
+		bool switch_set;
+
+		rcu_read_lock();
+		switch_set = rmnet_module_hook_is_set(RMNET_MODULE_HOOK_SHS_SWITCH);
+		rcu_read_unlock();
+		if (switch_set) {
+			rmnet_shs_switch_disable();
+			rmnet_shs_cfg.max_phy_steer = 0;
+			/*Just force flushed, change old cpu to current cpu */
+			rmnet_shs_cfg.phy_old_cpu = rmnet_shs_cfg.phy_acpu;
+		}
 	}
 
 	SHS_TRACE_HIGH(RMNET_SHS_FLUSH, RMNET_SHS_FLUSH_END,
@@ -1578,57 +1588,15 @@ void rmnet_shs_rx_wq_exit(void)
 	cancel_work_sync(&shs_rx_work.work);
 }
 
-static int rmnet_shs_drop_backlog(struct sk_buff_head *list, int cpu)
-{
-	struct sk_buff *skb;
-	struct softnet_data *sd = &per_cpu(softnet_data, cpu);
-
-	rtnl_lock();
-	while ((skb = skb_dequeue_tail(list)) != NULL) {
-		if (rmnet_is_real_dev_registered(skb->dev)) {
-			rmnet_shs_crit_err[RMNET_SHS_OUT_OF_MEM_ERR]++;
-			/* Increment sd and netdev drop stats*/
-			dev_core_stats_rx_dropped_inc(skb->dev);
-			rps_input_queue_head_incr(sd);
-			numa_drop_add(&sd->drop_counters, 1);
-			kfree_skb(skb);
-		}
-	}
-	rtnl_unlock();
-
-	return 0;
-}
-
-/* This will run in process context, avoid disabling bh */
+/*
+ * Do not take rtnl_lock() or dequeue remote per-CPU softnet_data queues from
+ * OOM notifier context (process_queue uses per-CPU local_lock_nested_bh in 6.18
+ * and rtnl_lock deadlocks if OOM triggers under rtnl_lock).
+ */
 static int rmnet_shs_oom_notify(struct notifier_block *self,
 			    unsigned long emtpy, void *free)
 {
-	int input_qlen, process_qlen, cpu;
-	int *nfree = (int*)free;
-	struct sk_buff_head *process_q;
-	struct sk_buff_head *input_q;
-
-	for_each_possible_cpu(cpu) {
-
-		process_q = &GET_PQUEUE(cpu);
-		input_q = &GET_IQUEUE(cpu);
-		input_qlen = skb_queue_len(process_q);
-		process_qlen = skb_queue_len(input_q);
-
-		if (rmnet_oom_pkt_limit &&
-		    (input_qlen + process_qlen) >= rmnet_oom_pkt_limit) {
-			rmnet_shs_drop_backlog(&per_cpu(softnet_data,
-							cpu).input_pkt_queue, cpu);
-			input_qlen = skb_queue_len(process_q);
-			process_qlen = skb_queue_len(input_q);
-			if (process_qlen >= rmnet_oom_pkt_limit) {
-				rmnet_shs_drop_backlog(process_q, cpu);
-			}
-			/* Let oom_killer know memory was freed */
-			(*nfree)++;
-		}
-	}
-	return 0;
+	return NOTIFY_DONE;
 }
 
 static struct notifier_block rmnet_oom_nb = {
@@ -2213,6 +2181,7 @@ void rmnet_shs_init(struct net_device *dev, struct net_device *vnd)
 	if (rmnet_shs_cfg.rmnet_shs_init_complete)
 		return;
 
+	rcu_read_lock();
 	map = rcu_dereference(vnd->_rx->rps_map);
 
 	if (!map) {
@@ -2222,6 +2191,7 @@ void rmnet_shs_init(struct net_device *dev, struct net_device *vnd)
 		map_mask = rmnet_shs_mask_from_map(map);
 		map_len = rmnet_shs_get_mask_len(map_mask);
 	}
+	rcu_read_unlock();
 
 	rmnet_shs_cfg.port = rmnet_get_port(dev);
 	rmnet_shs_cfg.map_mask = map_mask;
@@ -2255,15 +2225,26 @@ void rmnet_shs_init(struct net_device *dev, struct net_device *vnd)
  */
 void rmnet_shs_exit(void)
 {
-	rmnet_shs_freq_exit();
-	rmnet_shs_ll_deinit();
-	rmnet_shs_cfg.is_reg_dl_mrk_ind = 0;
-	unregister_oom_notifier(&rmnet_oom_nb);
+	int i;
 
+	unregister_oom_notifier(&rmnet_oom_nb);
+	rmnet_shs_cfg.is_reg_dl_mrk_ind = 0;
+
+	/* Cancel ALL hrtimers before cancelling workqueues and freeing freq percpu */
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_shs);
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_lpm);
-	cancel_work_sync(&rmnet_shs_lpm_work);
 	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_wake);
+	hrtimer_cancel(&rmnet_shs_cfg.hrtimer_disable_pb_boost);
+	for (i = 0; i < MAX_CPUS; i++)
+		hrtimer_cancel(&GET_CTIMER(i));
+
+	rmnet_shs_rx_wq_exit();
+	cancel_work_sync(&rmnet_shs_lpm_work);
+	for (i = 0; i < MAX_CPUS; i++)
+		cancel_work_sync(&rmnet_shs_cfg.core_flush[i].work);
+
+	rmnet_shs_freq_exit();
+	rmnet_shs_ll_deinit();
 	wakeup_source_unregister(rmnet_shs_cfg.ws);
 
 	memset(&rmnet_shs_cfg, 0, sizeof(rmnet_shs_cfg));

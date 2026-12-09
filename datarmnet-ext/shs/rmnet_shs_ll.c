@@ -697,8 +697,8 @@ int rmnet_shs_ll_handler(struct sk_buff *skb, struct rmnet_shs_clnt_s *clnt_cfg)
 		cpu_node_tbl_p = &rmnet_shs_ll_cpu_node_tbl[map_cpu];
 		/* Set mux id */
 		priv = netdev_priv(node_p->dev);
-		if (!priv) {
-			rm_err("SHS_LL: priv for netdev is null for hash 0x%x", node_p->hash);
+		if (!priv || !node_p->hstats) {
+			rm_err("SHS_LL: priv/hstats is null for hash 0x%x", node_p->hash);
 			rmnet_shs_crit_err[RMNET_SHS_NETDEV_ERR]++;
 		} else {
 			node_p->hstats->mux_id = priv->mux_id;

@@ -47,10 +47,15 @@ static void rmnet_offload_state_free(void)
 	synchronize_rcu();
 
 	/* Flush out before we destroy everything */
+	rmnet_offload_lock();
 	rmnet_offload_engine_flush_all_flows(&flush_list);
+	rmnet_offload_unlock();
+	rmnet_offload_deliver_descs(&flush_list);
+	rmnet_offload_lock();
 	rmnet_offload_engine_exit();
 	kfree(rmnet_offload);
 	rmnet_offload = NULL;
+	rmnet_offload_unlock();
 }
 
 /* Conditionally register for DL marker callbacks and powersave notifications

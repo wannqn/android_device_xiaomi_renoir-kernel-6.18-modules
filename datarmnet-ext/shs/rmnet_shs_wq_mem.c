@@ -23,29 +23,29 @@ struct rmnet_shs_mmap_info *global_shared;
 
 static int rmnet_shs_mmap_global(struct file *filp, struct vm_area_struct *vma)
 {
-
 	int ret = 0;
 	struct page *page = NULL;
 	unsigned long size = (unsigned long)(vma->vm_end - vma->vm_start);
-
-	if (!global_shared || !global_shared->data) {
-		pr_err("rmnet_shs: null global shared %ld", size);
-		return 0;
-	}
 
 	if (size > ORDER4_PGSIZE) {
 		pr_err("rmnet_shs: invalid mmap size");
 		return -EINVAL;
 	}
 
-	page = virt_to_page(global_shared->data);
-	ret = remap_pfn_range(vma, vma->vm_start, page_to_pfn(page), size , vma->vm_page_prot);
-	if (ret != 0) {
-		pr_err("rmnet_shs: failed remap pfn");
-		goto out;
+	rmnet_shs_ep_lock_bh();
+	if (!global_shared || !global_shared->data) {
+		rmnet_shs_ep_unlock_bh();
+		pr_err("rmnet_shs: null global shared %ld", size);
+		return -ENODEV;
 	}
-out:
-    return ret;
+
+	page = virt_to_page(global_shared->data);
+	rmnet_shs_ep_unlock_bh();
+
+	ret = remap_pfn_range(vma, vma->vm_start, page_to_pfn(page), size, vma->vm_page_prot);
+	if (ret != 0)
+		pr_err("rmnet_shs: failed remap pfn");
+	return ret;
 }
 
 static int rmnet_shs_open_global(struct inode *inode, struct file *filp)
@@ -114,12 +114,12 @@ static int rmnet_shs_release_global(struct inode *inode, struct file *filp)
 	rmnet_shs_ep_lock_bh();
 	if (global_shared) {
 		info = filp->private_data;
-		if (refcount_read(&info->refcnt) <= 1) {
-			free_page((unsigned long)info->data);
+		if (info && refcount_read(&info->refcnt) <= 1) {
+			free_pages((unsigned long)info->data, 4);
 			kfree(info);
 			global_shared = NULL;
 			filp->private_data = NULL;
-		} else {
+		} else if (info) {
 			refcount_dec(&info->refcnt);
 		}
 	}

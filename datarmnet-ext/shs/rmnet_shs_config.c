@@ -110,10 +110,10 @@ static int rmnet_shs_dev_notify_cb(struct notifier_block *nb,
 						    &rmnet_shs_cfg.dl_mrk_ind_cb);
 			rmnet_map_pb_ind_deregister(rmnet_shs_cfg.port,
 						    &rmnet_shs_cfg.pb_mrk_ind_cb);
+			synchronize_rcu();
 
 			rmnet_shs_cancel_table();
 			rmnet_shs_ll_deinit();
-			rmnet_shs_rx_wq_exit();
 			/* Only Unhook vh if we registered in 1st place */
 			if (rmnet_shs_cfg.is_reg_dl_mrk_ind)
 				rmnet_shs_vh_unset();

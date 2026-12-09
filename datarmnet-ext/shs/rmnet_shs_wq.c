@@ -616,8 +616,6 @@ static int rmnet_shs_wq_chng_flow_cpu(u16 old_cpu, u16 new_cpu,
  */
 int rmnet_shs_wq_get_least_utilized_core(u16 core_msk)
 {
-	struct rmnet_shs_wq_rx_flow_s *rx_flow_tbl_p = NULL;
-	struct rmnet_shs_wq_cpu_rx_pkt_q_s *list_p;
 	u64 min_pps = U64_MAX;
 	u32 min_flows = U32_MAX;
 	int ret_val = -1;
@@ -627,35 +625,38 @@ int rmnet_shs_wq_get_least_utilized_core(u16 core_msk)
 	u16 is_cpu_in_msk;
 
 	for (cpu_num = MAX_CPUS-1; cpu_num >= 0; cpu_num--) {
+		u64 rx_pps;
+		u32 flows;
 
 		is_cpu_in_msk = ((1 << cpu_num) & core_msk) && cpu_active(cpu_num) && !is_reserved(cpu_num);
 		if (!is_cpu_in_msk)
 			continue;
 
-		list_p = &rx_flow_tbl_p->cpu_list[cpu_num];
+		rx_pps = READ_ONCE(rmnet_shs_cpu_rx_pps[cpu_num]);
+		flows = READ_ONCE(rmnet_shs_cpu_rx_flows[cpu_num]);
 		trace_rmnet_shs_wq_low(RMNET_SHS_WQ_CPU_STATS,
 				       RMNET_SHS_WQ_CPU_STATS_CURRENT_UTIL,
-				       cpu_num, list_p->rx_pps, min_pps,
+				       cpu_num, rx_pps, min_pps,
 				       0, NULL, NULL);
 
 		/* When there are multiple free CPUs the first free CPU will
 		 * be returned
 		 */
-		if (list_p->flows == 0) {
+		if (flows == 0) {
 			full_idle_ret = cpu_num;
 			break;
 		}
 		/* When there are semi-idle CPUs the CPU w/ least flows will
 		 * be returned
 		 */
-		if (list_p->rx_pps == 0 && list_p->flows < min_flows) {
-			min_flows = list_p->flows;
+		if (rx_pps == 0 && flows < min_flows) {
+			min_flows = flows;
 			semi_idle_ret = cpu_num;
 		}
 
 		/* Found a core that is processing even lower packets */
-		if (list_p->rx_pps <= min_pps) {
-			min_pps = list_p->rx_pps;
+		if (rx_pps <= min_pps) {
+			min_pps = rx_pps;
 			ret_val = cpu_num;
 		}
 	}
@@ -942,8 +943,16 @@ void rmnet_shs_wq_cleanup_hash_tbl(u8 force_clean, u32 hash_to_clean)
 		 * there are a lot of active flows already in memory
 		 * Only clear phy node if shs_switch is off.
 		 */
+		{
+			bool switch_set = false;
+
+			if (node_p->phy) {
+				rcu_read_lock();
+				switch_set = rmnet_module_hook_is_set(RMNET_MODULE_HOOK_SHS_SWITCH);
+				rcu_read_unlock();
+			}
 		if ((rmnet_shs_wq_time_check(tns2s, rmnet_shs_cfg.num_flows) &&
-		    ((node_p->phy && !rmnet_module_hook_is_set(RMNET_MODULE_HOOK_SHS_SWITCH)) || !node_p->phy)) ||
+		    ((node_p->phy && !switch_set) || !node_p->phy)) ||
 		    force_clean) {
 			trace_rmnet_shs_wq_low(RMNET_SHS_WQ_FLOW_STATS,
 					       RMNET_SHS_WQ_FLOW_STATS_FLOW_INACTIVE_TIMEOUT,
@@ -975,6 +984,7 @@ void rmnet_shs_wq_cleanup_hash_tbl(u8 force_clean, u32 hash_to_clean)
 			if (lock_flag)
 				spin_unlock_bh(&rmnet_shs_ll_ht_splock);
 			call_rcu(&hnode->rcu, rmnet_shs_hnode_free);
+		}
 		}
 
 	}

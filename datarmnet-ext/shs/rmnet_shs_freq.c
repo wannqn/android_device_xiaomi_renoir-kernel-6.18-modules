@@ -89,16 +89,20 @@ void rmnet_shs_reset_freq(void)
 	struct cpu_freq *boost;
 	int i;
 
-	for_each_possible_cpu(i) {
-		boost = per_cpu_ptr(shs_cpu_boosts.cpu_boosts, i);
-		boost->freq_floor = MIN_FREQ;
-		boost->freq_ceil = MAX_FREQ;
+	if (shs_cpu_boosts.cpu_boosts) {
+		for_each_possible_cpu(i) {
+			boost = per_cpu_ptr(shs_cpu_boosts.cpu_boosts, i);
+			boost->freq_floor = MIN_FREQ;
+			boost->freq_ceil = MAX_FREQ;
+		}
 	}
 
-	for_each_possible_cpu(i) {
-		boost = per_cpu_ptr(shs_pb_cpu_boosts.pb_cpu_boosts, i);
-		boost->freq_floor = MIN_FREQ;
-		boost->freq_ceil = MAX_FREQ;
+	if (shs_pb_cpu_boosts.pb_cpu_boosts) {
+		for_each_possible_cpu(i) {
+			boost = per_cpu_ptr(shs_pb_cpu_boosts.pb_cpu_boosts, i);
+			boost->freq_floor = MIN_FREQ;
+			boost->freq_ceil = MAX_FREQ;
+		}
 	}
 }
 
@@ -110,7 +114,7 @@ void rmnet_shs_boost_gold_cpu(int cpu)
 	struct cpu_freq *boost;
 	int i = cpu;
 
-	if (cpu < 0 || cpu >= MAX_CPUS)
+	if (!shs_cpu_boosts.cpu_boosts || cpu < 0 || cpu >= MAX_CPUS)
 		return;
 
 	if ((1 << i) & NONPERF_MASK)
@@ -125,6 +129,9 @@ void rmnet_shs_boost_cpus(void)
 {
 	struct cpu_freq *boost;
 	int i;
+
+	if (!shs_cpu_boosts.cpu_boosts || !shs_boost_wq)
+		return;
 	for_each_possible_cpu(i) {
 
 		if ((1 << i) & PERF_MASK)
@@ -138,15 +145,16 @@ void rmnet_shs_boost_cpus(void)
 	if (work_pending(&boost_cpu))
 		return;
 
-	if (shs_boost_wq) {
-		queue_work_on(WORK_CPU, shs_boost_wq, &boost_cpu);
-	}
+	queue_work_on(WORK_CPU, shs_boost_wq, &boost_cpu);
 }
 
 void rmnet_shs_pb_boost_cpus(void)
 {
 	struct cpu_freq *boost;
 	int i;
+
+	if (!shs_pb_cpu_boosts.pb_cpu_boosts || !shs_boost_wq)
+		return;
 	for_each_possible_cpu(i) {
 
 		if ((1 << i) & PERF_MASK)
@@ -160,9 +168,7 @@ void rmnet_shs_pb_boost_cpus(void)
 	if (work_pending(&pb_boost_worker))
 		return;
 
-	if (shs_boost_wq) {
-		queue_work_on(WORK_CPU, shs_boost_wq, &pb_boost_worker);
-	}
+	queue_work_on(WORK_CPU, shs_boost_wq, &pb_boost_worker);
 }
 
 void rmnet_shs_reset_cpus(void)
@@ -170,6 +176,8 @@ void rmnet_shs_reset_cpus(void)
 	struct cpu_freq *boost;
 	int i;
 
+	if (!shs_cpu_boosts.cpu_boosts || !shs_boost_wq)
+		return;
 	for_each_possible_cpu(i) {
 		boost = per_cpu_ptr(shs_cpu_boosts.cpu_boosts, i);
 		boost->freq_floor = MIN_FREQ;
@@ -180,8 +188,7 @@ void rmnet_shs_reset_cpus(void)
 	if (work_pending(&boost_cpu))
 		return;
 
-	if (shs_boost_wq)
-		queue_work_on(WORK_CPU, shs_boost_wq, &boost_cpu);
+	queue_work_on(WORK_CPU, shs_boost_wq, &boost_cpu);
 }
 
 void rmnet_shs_pb_reset_cpus(void)
@@ -189,6 +196,8 @@ void rmnet_shs_pb_reset_cpus(void)
 	struct cpu_freq *boost;
 	int i;
 
+	if (!shs_pb_cpu_boosts.pb_cpu_boosts || !shs_boost_wq)
+		return;
 	for_each_possible_cpu(i) {
 		boost = per_cpu_ptr(shs_pb_cpu_boosts.pb_cpu_boosts, i);
 		boost->freq_floor = MIN_FREQ;
@@ -199,8 +208,7 @@ void rmnet_shs_pb_reset_cpus(void)
 	if (work_pending(&pb_boost_worker))
 		return;
 
-	if (shs_boost_wq)
-		queue_work_on(WORK_CPU, shs_boost_wq, &pb_boost_worker);
+	queue_work_on(WORK_CPU, shs_boost_wq, &pb_boost_worker);
 }
 
 static void rmnet_shs_remove_qos_reqs(void)
@@ -229,6 +237,9 @@ int rmnet_shs_freq_init(void)
 	struct freq_qos_request *req;
 	struct cpufreq_policy *policy;
 
+	INIT_WORK(&boost_cpu, shs_update_cpu_policy);
+	INIT_WORK(&pb_boost_worker, shs_update_pb_cpu_policy);
+
 	shs_cpu_boosts.cpu_boosts = alloc_percpu(struct cpu_freq);
 	if (!shs_cpu_boosts.cpu_boosts)
 		return -ENOMEM;
@@ -236,6 +247,7 @@ int rmnet_shs_freq_init(void)
 	shs_pb_cpu_boosts.pb_cpu_boosts = alloc_percpu(struct cpu_freq);
 	if (!shs_pb_cpu_boosts.pb_cpu_boosts) {
 		free_percpu(shs_cpu_boosts.cpu_boosts);
+		shs_cpu_boosts.cpu_boosts = NULL;
 		return -ENOMEM;
 	}
 
@@ -254,7 +266,8 @@ int rmnet_shs_freq_init(void)
 		if (!policy) {
 			pr_err("%s: cpufreq policy not found for cpu%d\n",
 							__func__, i);
-			return -ESRCH;
+			ret = -ESRCH;
+			goto err;
 		}
 
 		ret = freq_qos_add_request(&policy->constraints, req,
@@ -263,7 +276,7 @@ int rmnet_shs_freq_init(void)
 		if (ret < 0) {
 			pr_err("%s: Failed to add freq constraint (%d)\n",
 						__func__, ret);
-			return ret;
+			goto err;
 		}
 
 		req = &per_cpu(pb_boost_req, i);
@@ -271,7 +284,8 @@ int rmnet_shs_freq_init(void)
 		if (!policy) {
 			pr_err("%s: cpufreq policy not found for pb cpu%d\n",
 							__func__, i);
-			return -ESRCH;
+			ret = -ESRCH;
+			goto err;
 		}
 
 		ret = freq_qos_add_request(&policy->constraints, req,
@@ -280,41 +294,39 @@ int rmnet_shs_freq_init(void)
 		if (ret < 0) {
 			pr_err("%s: Failed to add pb freq constraint (%d)\n",
 						__func__, ret);
-			return ret;
+			goto err;
 		}
 	}
-	INIT_WORK(&boost_cpu, shs_update_cpu_policy);
-	INIT_WORK(&pb_boost_worker, shs_update_pb_cpu_policy);
 
 	rmnet_shs_reset_freq();
 	return 0;
 err:
-	/* this resetting of frequencies is redundant when cpu_boosts is dynamic
-	 * but will be leaving it in here for if we switch back to static
-	 */
-	rmnet_shs_reset_freq();
-	free_percpu(shs_cpu_boosts.cpu_boosts);
-	free_percpu(shs_pb_cpu_boosts.pb_cpu_boosts);
+	rmnet_shs_remove_qos_reqs();
 	if (shs_boost_wq) {
 		destroy_workqueue(shs_boost_wq);
 		shs_boost_wq = NULL;
 	}
+	free_percpu(shs_cpu_boosts.cpu_boosts);
+	shs_cpu_boosts.cpu_boosts = NULL;
+	free_percpu(shs_pb_cpu_boosts.pb_cpu_boosts);
+	shs_pb_cpu_boosts.pb_cpu_boosts = NULL;
 
 	return ret;
 }
 
 int rmnet_shs_freq_exit(void)
 {
-	/* No need to cancel work as it will be drained and not re-queued */
-	/* No need to call reset_freq as removing qos freqs will do that for us */
-	rmnet_shs_remove_qos_reqs();
-
+	/* Drain and destroy workqueue before removing QoS requests & percpu */
 	if (shs_boost_wq) {
 		destroy_workqueue(shs_boost_wq);
 		shs_boost_wq = NULL;
 	}
 
+	rmnet_shs_remove_qos_reqs();
+
 	free_percpu(shs_cpu_boosts.cpu_boosts);
+	shs_cpu_boosts.cpu_boosts = NULL;
 	free_percpu(shs_pb_cpu_boosts.pb_cpu_boosts);
+	shs_pb_cpu_boosts.pb_cpu_boosts = NULL;
 	return 0;
 }

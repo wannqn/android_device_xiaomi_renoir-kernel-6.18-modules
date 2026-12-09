@@ -19113,6 +19113,7 @@ static void __exit hdd_module_exit(void)
 #else
 static void __exit hdd_module_exit(void)
 {
+	cancel_delayed_work_sync(&hdd_defer_load_work);
 	hdd_driver_unload();
 }
 #endif
