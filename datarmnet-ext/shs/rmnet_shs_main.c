@@ -1208,21 +1208,22 @@ static void rmnet_shs_flush_lock_table(u8 flsh, u8 ctxt)
 		/* RPS is on correct core, old core shoudl have been drained into new cpu,
 		 * New CPU is detouring into SHS to park until old cpu backlog on new cpu is done.
 		 * Parked packets have been drained on this cpu in front of existing cpu backlog.
-		 * Turning off Ptr should maintain the order and the detour isn't needed.
+		 * Disable the switch hook before dropping rmnet_shs_ht_splock and unlink/relink
+		 * phy_node once around the flush so another CPU cannot re-add it mid-loop.
 		 */
-		cpu_node_tbl_p = &rmnet_shs_cpu_node_tbl[phy_node->map_cpu];
+		rmnet_shs_switch_disable();
 		rmnet_shs_cfg.kfree_stop = 1;
 		phy_node->qhead_offset = 0;
+		rmnet_shs_cpu_node_remove(phy_node);
+		spin_unlock_bh(&rmnet_shs_ht_splock);
 		for ((skb = phy_list); skb != NULL; skb = nxt_skb) {
 			nxt_skb = skb->next;
 			skb->next = NULL;
-			rmnet_shs_cpu_node_remove(phy_node);
-			spin_unlock_bh(&rmnet_shs_ht_splock);
 			rmnet_rx_handler(&skb);
-			spin_lock_bh(&rmnet_shs_ht_splock);
-			rmnet_shs_cpu_node_add(phy_node, &cpu_node_tbl_p->node_list_id);
 		}
-		rmnet_shs_switch_disable();
+		spin_lock_bh(&rmnet_shs_ht_splock);
+		cpu_node_tbl_p = &rmnet_shs_cpu_node_tbl[phy_node->map_cpu];
+		rmnet_shs_cpu_node_add(phy_node, &cpu_node_tbl_p->node_list_id);
 		rmnet_shs_cfg.kfree_stop = 0;
 		/*Just force flushed, change old cpu to current cpu */
 		rmnet_shs_cfg.max_phy_steer = 0;
@@ -2243,6 +2244,7 @@ void rmnet_shs_exit(void)
 	for (i = 0; i < MAX_CPUS; i++)
 		cancel_work_sync(&rmnet_shs_cfg.core_flush[i].work);
 
+	rmnet_shs_wq_exit();
 	rmnet_shs_freq_exit();
 	rmnet_shs_ll_deinit();
 	wakeup_source_unregister(rmnet_shs_cfg.ws);

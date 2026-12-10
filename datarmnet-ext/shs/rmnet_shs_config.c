@@ -117,7 +117,6 @@ static int rmnet_shs_dev_notify_cb(struct notifier_block *nb,
 			/* Only Unhook vh if we registered in 1st place */
 			if (rmnet_shs_cfg.is_reg_dl_mrk_ind)
 				rmnet_shs_vh_unset();
-			rmnet_shs_wq_exit();
 			rmnet_shs_exit();
 			trace_rmnet_shs_high(RMNET_SHS_MODULE,
 					     RMNET_SHS_MODULE_INIT_WQ,

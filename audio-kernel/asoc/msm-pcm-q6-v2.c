@@ -299,11 +299,13 @@ static int msm_pcm_soft_volume_ctl_put(struct snd_kcontrol *kcontrol,
 		rc = msm_pcm_set_soft_volume_params(prtd, &soft_params);
 	} else {
 		pr_err("%s: prtd not found\n", __func__);
-		return -ENODEV;
+		rc = -ENODEV;
+		goto exit;
 	}
 	} else {
 		pr_err("%s: substream ref count is invalid\n", __func__);
-		return -ENODEV;
+		rc = -ENODEV;
+		goto exit;
 	}
 exit:
 	mutex_unlock(&pdata->lock);
@@ -581,7 +583,7 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 		return -EINVAL;
 	}
 	if (!prtd || !prtd->audio_client) {
-		pr_err("%s: private data null or audio client freed\n",
+		pr_err_ratelimited("%s: private data null or audio client freed\n",
 			__func__);
 		return -EINVAL;
 	}
@@ -654,6 +656,8 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 		if (ret < 0) {
 			pr_err("%s: q6asm_open_write_compressed failed (%d)\n",
 			__func__, ret);
+			q6asm_audio_client_buf_free_contiguous(IN,
+						prtd->audio_client);
 			q6asm_audio_client_free(prtd->audio_client);
 			prtd->audio_client = NULL;
 			return -ENOMEM;
@@ -664,6 +668,8 @@ static int msm_pcm_playback_prepare(struct snd_pcm_substream *substream)
 		if (ret < 0) {
 			pr_err("%s: q6asm_open_write failed (%d)\n",
 			__func__, ret);
+			q6asm_audio_client_buf_free_contiguous(IN,
+						prtd->audio_client);
 			q6asm_audio_client_free(prtd->audio_client);
 			prtd->audio_client = NULL;
 			return -ENOMEM;
@@ -780,7 +786,7 @@ static int msm_pcm_capture_prepare(struct snd_pcm_substream *substream)
 		return -EINVAL;
 	}
 	if (!prtd || !prtd->audio_client) {
-		pr_err("%s: private data null or audio client freed\n",
+		pr_err_ratelimited("%s: private data null or audio client freed\n",
 			__func__);
 		return -EINVAL;
 	}
@@ -821,6 +827,8 @@ static int msm_pcm_capture_prepare(struct snd_pcm_substream *substream)
 					bits_per_sample, false);
 		if (ret < 0) {
 			pr_err("%s: q6asm_open_read failed\n", __func__);
+			q6asm_audio_client_buf_free_contiguous(OUT,
+						prtd->audio_client);
 			q6asm_audio_client_free(prtd->audio_client);
 			prtd->audio_client = NULL;
 			return -ENOMEM;
@@ -924,6 +932,12 @@ static int msm_pcm_trigger(struct snd_soc_component *component,
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct msm_audio *prtd = runtime->private_data;
 	static int first_time = 1;
+
+	if (!prtd || !prtd->audio_client) {
+		pr_err_ratelimited("%s: private data or audio client is NULL\n",
+				   __func__);
+		return -EINVAL;
+	}
 
 	switch (cmd) {
 	case SNDRV_PCM_TRIGGER_START:
@@ -1470,10 +1484,18 @@ static int msm_pcm_mmap(struct snd_soc_component *component,
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct msm_audio *prtd = runtime->private_data;
-	struct audio_client *ac = prtd->audio_client;
-	struct audio_port_data *apd = ac->port;
+	struct audio_client *ac;
+	struct audio_port_data *apd;
 	struct audio_buffer *ab;
 	int dir = -1;
+
+	if (!prtd || !prtd->audio_client) {
+		pr_err_ratelimited("%s: private data or audio client is NULL\n",
+				   __func__);
+		return -EINVAL;
+	}
+	ac = prtd->audio_client;
+	apd = ac->port;
 
 	prtd->mmap_flag = 1;
 
