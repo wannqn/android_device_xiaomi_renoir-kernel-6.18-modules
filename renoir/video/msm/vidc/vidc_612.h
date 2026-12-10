@@ -38,6 +38,7 @@ static inline int vidc_ddr_type(void)
 
 void *vidc_fw_load(struct device *dev, const char *fw_name);
 void vidc_fw_unload(void *cookie);
+void vidc_fw_free(void *cookie);
 
 static inline int qcom_scm_mem_protect_video(u32 cp_start, u32 cp_size,
 					     u32 cp_nonpixel_start, u32 cp_nonpixel_size)

@@ -83,3 +83,13 @@ void vidc_fw_unload(void *cookie)
 	memunmap(vfw->va);
 	kfree(vfw);
 }
+
+void vidc_fw_free(void *cookie)
+{
+	struct vidc_fw *vfw = cookie;
+
+	if (IS_ERR_OR_NULL(vfw))
+		return;
+	memunmap(vfw->va);
+	kfree(vfw);
+}

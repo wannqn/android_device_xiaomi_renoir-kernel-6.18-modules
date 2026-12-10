@@ -1764,7 +1764,9 @@ static int venus_hfi_core_release(void *dev)
 	mutex_lock(&device->lock);
 	d_vpr_h("Core releasing\n");
 
-	__resume(device, DEFAULT_SID);
+	rc = __resume(device, DEFAULT_SID);
+	if (rc)
+		d_vpr_e("%s: resume failed during release: %d\n", __func__, rc);
 	__set_state(device, VENUS_STATE_DEINIT);
 
 	__unload_fw(device);
@@ -2482,6 +2484,10 @@ static void venus_hfi_pm_handler(struct work_struct *work)
 	}
 
 	mutex_lock(&device->lock);
+	if (device->state == VENUS_STATE_DEINIT) {
+		mutex_unlock(&device->lock);
+		return;
+	}
 	rc = __power_collapse(device, false);
 	mutex_unlock(&device->lock);
 	switch (rc) {
@@ -3965,7 +3971,19 @@ static void __unload_fw(struct venus_hfi_device *device)
 	if (device->state != VENUS_STATE_DEINIT)
 		flush_workqueue(device->venus_pm_workq);
 
-	vidc_fw_unload(device->resources.fw.cookie);
+	if (!device->power_enabled) {
+		if (__venus_power_on(device, DEFAULT_SID))
+			d_vpr_e("%s: power on failed before fw unload\n",
+				__func__);
+	}
+
+	if (device->power_enabled) {
+		vidc_fw_unload(device->resources.fw.cookie);
+	} else {
+		d_vpr_e("%s: skipping PAS shutdown while venus power is off\n",
+			__func__);
+		vidc_fw_free(device->resources.fw.cookie);
+	}
 	__interface_queues_release(device);
 	call_venus_op(device, power_off, device);
 	device->resources.fw.cookie = NULL;
