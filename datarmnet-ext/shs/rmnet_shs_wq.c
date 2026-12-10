@@ -963,9 +963,7 @@ void rmnet_shs_wq_cleanup_hash_tbl(u8 force_clean, u32 hash_to_clean)
 				continue;
 			}
 			/* Low latency nodes need to be cleared from LL ht list with LL locking */
-			if (node_p->low_latency == RMNET_SHS_TRUE_LOW_LATENCY) {
-				lock_flag = 1;
-			}
+			lock_flag = (node_p->low_latency == RMNET_SHS_TRUE_LOW_LATENCY);
 			if (lock_flag)
 				spin_lock_bh(&rmnet_shs_ll_ht_splock);
 

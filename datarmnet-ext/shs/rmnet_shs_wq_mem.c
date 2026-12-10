@@ -21,9 +21,50 @@ struct rmnet_shs_mmap_info *global_shared;
 #define global_blk_hdr rmnet_shs_wq_global_struct.blk_hdr
 #define ORDER4_PGSIZE ((1<<4) * 4096)
 
+static void rmnet_shs_mmap_info_put(struct rmnet_shs_mmap_info *info)
+{
+	if (!info)
+		return;
+	if (refcount_dec_and_test(&info->refcnt)) {
+		if (global_shared == info)
+			global_shared = NULL;
+		free_pages((unsigned long)info->data, 4);
+		kfree(info);
+	}
+}
+
+static void rmnet_shs_vma_open(struct vm_area_struct *vma)
+{
+	struct rmnet_shs_mmap_info *info = vma->vm_private_data;
+
+	if (!info)
+		return;
+	rmnet_shs_ep_lock_bh();
+	refcount_inc(&info->refcnt);
+	rmnet_shs_ep_unlock_bh();
+}
+
+static void rmnet_shs_vma_close(struct vm_area_struct *vma)
+{
+	struct rmnet_shs_mmap_info *info = vma->vm_private_data;
+
+	if (!info)
+		return;
+	rmnet_shs_ep_lock_bh();
+	rmnet_shs_mmap_info_put(info);
+	rmnet_shs_ep_unlock_bh();
+	vma->vm_private_data = NULL;
+}
+
+static const struct vm_operations_struct rmnet_shs_vm_ops = {
+	.open  = rmnet_shs_vma_open,
+	.close = rmnet_shs_vma_close,
+};
+
 static int rmnet_shs_mmap_global(struct file *filp, struct vm_area_struct *vma)
 {
 	int ret = 0;
+	struct rmnet_shs_mmap_info *info;
 	struct page *page = NULL;
 	unsigned long size = (unsigned long)(vma->vm_end - vma->vm_start);
 
@@ -33,19 +74,29 @@ static int rmnet_shs_mmap_global(struct file *filp, struct vm_area_struct *vma)
 	}
 
 	rmnet_shs_ep_lock_bh();
-	if (!global_shared || !global_shared->data) {
+	info = filp->private_data ? filp->private_data : global_shared;
+	if (!info || !info->data) {
 		rmnet_shs_ep_unlock_bh();
 		pr_err("rmnet_shs: null global shared %ld", size);
 		return -ENODEV;
 	}
 
-	page = virt_to_page(global_shared->data);
+	/* Pin backing pages for the lifetime of this VMA before unlocking */
+	refcount_inc(&info->refcnt);
+	page = virt_to_page(info->data);
 	rmnet_shs_ep_unlock_bh();
 
 	ret = remap_pfn_range(vma, vma->vm_start, page_to_pfn(page), size, vma->vm_page_prot);
-	if (ret != 0)
+	if (ret != 0) {
 		pr_err("rmnet_shs: failed remap pfn");
-	return ret;
+		rmnet_shs_ep_lock_bh();
+		rmnet_shs_mmap_info_put(info);
+		rmnet_shs_ep_unlock_bh();
+		return ret;
+	}
+	vma->vm_private_data = info;
+	vma->vm_ops = &rmnet_shs_vm_ops;
+	return 0;
 }
 
 static int rmnet_shs_open_global(struct inode *inode, struct file *filp)
@@ -112,17 +163,9 @@ static int rmnet_shs_release_global(struct inode *inode, struct file *filp)
 	rm_err("%s", "SHS_MEM: rmnet_shs_release - entry\n");
 
 	rmnet_shs_ep_lock_bh();
-	if (global_shared) {
-		info = filp->private_data;
-		if (info && refcount_read(&info->refcnt) <= 1) {
-			free_pages((unsigned long)info->data, 4);
-			kfree(info);
-			global_shared = NULL;
-			filp->private_data = NULL;
-		} else if (info) {
-			refcount_dec(&info->refcnt);
-		}
-	}
+	info = filp->private_data;
+	filp->private_data = NULL;
+	rmnet_shs_mmap_info_put(info);
 	rmnet_shs_ep_unlock_bh();
 
 	return 0;
@@ -217,9 +260,13 @@ void rmnet_shs_wq_mem_update_global(void)
 	}
 	global_blk_hdr.num_flow_entries = idx;
 	rcu_read_unlock();
-	memcpy((char *) global_shared->data,
-		&rmnet_shs_wq_global_struct,
-		sizeof(struct rmnet_shs_block_hdr) + idx * sizeof(struct rmnet_shs_flow_entry_s));
+	rmnet_shs_ep_lock_bh();
+	if (global_shared && global_shared->data) {
+		memcpy((char *) global_shared->data,
+			&rmnet_shs_wq_global_struct,
+			sizeof(struct rmnet_shs_block_hdr) + idx * sizeof(struct rmnet_shs_flow_entry_s));
+	}
+	rmnet_shs_ep_unlock_bh();
 	return;
 }
 

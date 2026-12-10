@@ -1212,16 +1212,16 @@ static void rmnet_shs_flush_lock_table(u8 flsh, u8 ctxt)
 		 */
 		cpu_node_tbl_p = &rmnet_shs_cpu_node_tbl[phy_node->map_cpu];
 		rmnet_shs_cfg.kfree_stop = 1;
-		spin_unlock_bh(&rmnet_shs_ht_splock);
 		phy_node->qhead_offset = 0;
 		for ((skb = phy_list); skb != NULL; skb = nxt_skb) {
 			nxt_skb = skb->next;
 			skb->next = NULL;
 			rmnet_shs_cpu_node_remove(phy_node);
+			spin_unlock_bh(&rmnet_shs_ht_splock);
 			rmnet_rx_handler(&skb);
+			spin_lock_bh(&rmnet_shs_ht_splock);
 			rmnet_shs_cpu_node_add(phy_node, &cpu_node_tbl_p->node_list_id);
 		}
-		spin_lock_bh(&rmnet_shs_ht_splock);
 		rmnet_shs_switch_disable();
 		rmnet_shs_cfg.kfree_stop = 0;
 		/*Just force flushed, change old cpu to current cpu */
