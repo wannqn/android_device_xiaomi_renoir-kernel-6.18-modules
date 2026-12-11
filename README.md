@@ -3,8 +3,8 @@
 Vendor and out-of-tree kernel modules for the **Xiaomi Mi 11 Lite 5G**
 (`renoir`, Snapdragon 780G / SM7350 `shima`) on Linux 6.18.
 
-Together with the in-tree modules, the daily image ships **297 modules**
-(`79` out-of-tree modules from this repository).
+This repository provides the vendor and out-of-tree modules shipped
+alongside the in-tree kernel modules.
 
 ## Repositories
 
@@ -18,7 +18,7 @@ Together with the in-tree modules, the daily image ships **297 modules**
 
 | Directory | Key Modules | Hardware / Purpose |
 |---|---|---|
-| `display-drivers` | `msm_drm` | Snapdragon SDE/DSI display, K9 AMOLED panels (`36_02_0a` / `42_02_0b`, 90 Hz, DSC) |
+| `display-drivers` | `msm_drm` | Snapdragon SDE/DSI display, K9 AMOLED panels (`36_02_0a` / `42_02_0b`, 90 Hz, DSC, AOD/doze, `mi_disp`) |
 | `graphics-kernel` | `msm_kgsl` | Adreno 642 GPU (KGSL) |
 | `mm-drivers` | `msm_ext_display` | External display glue for display and audio |
 | `audio-kernel` | `machine_dlkm`, `q6_dlkm`, `bolero_cdc_dlkm`, `wcd938x_dlkm`, `wsa883x_dlkm`, `apr_dlkm`, … | SM7350 audio (ADSP/APR, Bolero, WCD, SoundWire), Elliptic Labs ultrasound proximity, LDAC ABR (`MAX_ABR_LEVELS=6`) & LHDC support |
@@ -26,7 +26,7 @@ Together with the in-tree modules, the daily image ships **297 modules**
 | `securemsm-kernel` | `qseecom_dlkm`, `smcinvoke_dlkm`, `qce50_dlkm`, `qcedev_mod_dlkm`, `qcrypto_msm_dlkm`, `qrng_dlkm`, `hdcp_qseecom_dlkm`, `smmu_proxy_dlkm` | TrustZone clients and crypto engine |
 | `wlan` | `wlan` (`qcacld-3.0`), `cnss2`, `cnss_*`, `wlan_firmware_service` | Qualcomm QCA6490 Wi-Fi 6 (PCIe/MHI, `bd_k9gl.elf`) |
 | `dataipa` | `ipam`, `ipanetm`, `gsim` | IPA hardware offload |
-| `datarmnet`, `datarmnet-ext` | `rmnet_core`, `rmnet_ctl`, `rmnet_mem` | RMNET mobile data |
+| `datarmnet`, `datarmnet-ext` | `rmnet_core`, `rmnet_ctl`, `rmnet_mem`, `rmnet_offload`, `rmnet_shs` | RMNET mobile data, offload, and smart hashing |
 | `nfc-driver` | `nxp_nci` | NXP NFC |
 | `renoir` | Board & compat drivers (see below) | `renoir` board hardware drivers and 5.4 userspace shims |
 
